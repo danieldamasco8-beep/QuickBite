@@ -1,6 +1,8 @@
 /* =========================================================
    QuickBite — supabase.js
-   Supabase JS v2 client (ES module CDN) + Google-only OAuth
+   Supabase JS v2 client (ES module CDN), Google-only OAuth,
+   and RLS-protected helpers for profiles, orders, favorites,
+   and admin dashboard operations.
    ========================================================= */
 
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -30,6 +32,9 @@ export const supabase = isSupabaseConfigured
       },
     })
   : null;
+
+const ORDER_SELECT_COLUMNS =
+  'id, user_id, items, item_count, subtotal, delivery_fee, total, free_gift, delivery_address, order_notes, payment_method, status, created_at';
 
 /**
  * Starts Google OAuth sign-in and redirects back to the current origin
@@ -88,7 +93,7 @@ export function onAuthStateChange(callback) {
 }
 
 /**
- * Reads the signed-in user's row from public.profiles (protected by RLS).
+ * Reads the signed-in user's row (including role) from public.profiles (protected by RLS).
  */
 export async function fetchUserProfile(userId) {
   if (!supabase || !userId) {
@@ -96,9 +101,183 @@ export async function fetchUserProfile(userId) {
   }
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, email, full_name, avatar_url, updated_at')
+    .select('id, email, full_name, avatar_url, role, updated_at')
     .eq('id', userId)
     .maybeSingle();
 
   return { data, error };
+}
+
+/**
+ * Fetches all favorited restaurant names for the signed-in user from public.favorites.
+ */
+export async function fetchUserFavorites(userId) {
+  if (!supabase || !userId) {
+    return { data: [], error: null };
+  }
+  const { data, error } = await supabase
+    .from('favorites')
+    .select('restaurant_name, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  return { data: data ?? [], error };
+}
+
+/**
+ * Adds a restaurant to public.favorites for the signed-in user.
+ */
+export async function addUserFavorite(userId, restaurantName) {
+  if (!supabase || !userId || !restaurantName) {
+    return { error: new Error('Missing user or restaurant name.') };
+  }
+  const { error } = await supabase
+    .from('favorites')
+    .upsert(
+      { user_id: userId, restaurant_name: restaurantName },
+      { onConflict: 'user_id,restaurant_name' }
+    );
+  return { error };
+}
+
+/**
+ * Removes a restaurant from public.favorites for the signed-in user.
+ */
+export async function removeUserFavorite(userId, restaurantName) {
+  if (!supabase || !userId || !restaurantName) {
+    return { error: new Error('Missing user or restaurant name.') };
+  }
+  const { error } = await supabase
+    .from('favorites')
+    .delete()
+    .eq('user_id', userId)
+    .eq('restaurant_name', restaurantName);
+  return { error };
+}
+
+/**
+ * Inserts a placed order (with realistic delivery & payment details) into public.orders.
+ */
+export async function createUserOrder({
+  userId,
+  items,
+  itemCount,
+  subtotal,
+  deliveryFee,
+  total,
+  freeGift,
+  deliveryAddress,
+  orderNotes,
+  paymentMethod,
+}) {
+  if (!supabase || !userId) {
+    return { data: null, error: new Error('You must be signed in to place an order.') };
+  }
+
+  const { data, error } = await supabase
+    .from('orders')
+    .insert({
+      user_id: userId,
+      items,
+      item_count: itemCount,
+      subtotal: Number(subtotal.toFixed(2)),
+      delivery_fee: Number(deliveryFee.toFixed(2)),
+      total: Number(total.toFixed(2)),
+      free_gift: Boolean(freeGift),
+      delivery_address: (deliveryAddress || '').trim(),
+      order_notes: (orderNotes || '').trim(),
+      payment_method: paymentMethod || 'Cash on Delivery',
+      status: 'confirmed',
+    })
+    .select(ORDER_SELECT_COLUMNS)
+    .single();
+
+  return { data, error };
+}
+
+/**
+ * Fetches the signed-in user's past orders from public.orders (newest first).
+ */
+export async function fetchUserOrders(userId) {
+  if (!supabase || !userId) {
+    return { data: [], error: null };
+  }
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select(ORDER_SELECT_COLUMNS)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  return { data: data ?? [], error };
+}
+
+/* =========================================================
+   ADMIN HELPERS (Protected by public.is_admin() RLS)
+   ========================================================= */
+
+/**
+ * Fetches all orders across all customers (admin only).
+ */
+export async function fetchAllOrdersAdmin() {
+  if (!supabase) {
+    return { data: [], error: new Error('Supabase is not configured.') };
+  }
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select(ORDER_SELECT_COLUMNS)
+    .order('created_at', { ascending: false });
+
+  return { data: data ?? [], error };
+}
+
+/**
+ * Updates an order's status in public.orders (admin only).
+ */
+export async function updateOrderStatusAdmin(orderId, status) {
+  if (!supabase || !orderId) {
+    return { data: null, error: new Error('Missing order ID.') };
+  }
+
+  const { data, error } = await supabase
+    .from('orders')
+    .update({ status })
+    .eq('id', orderId)
+    .select(ORDER_SELECT_COLUMNS)
+    .single();
+
+  return { data, error };
+}
+
+/**
+ * Fetches all customer profiles (admin only).
+ */
+export async function fetchAllProfilesAdmin() {
+  if (!supabase) {
+    return { data: [], error: new Error('Supabase is not configured.') };
+  }
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, email, full_name, avatar_url, role, updated_at')
+    .order('updated_at', { ascending: false });
+
+  return { data: data ?? [], error };
+}
+
+/**
+ * Fetches all saved favorites across users (admin only).
+ */
+export async function fetchAllFavoritesAdmin() {
+  if (!supabase) {
+    return { data: [], error: new Error('Supabase is not configured.') };
+  }
+
+  const { data, error } = await supabase
+    .from('favorites')
+    .select('user_id, restaurant_name, created_at')
+    .order('created_at', { ascending: false });
+
+  return { data: data ?? [], error };
 }

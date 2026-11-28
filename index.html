@@ -203,8 +203,16 @@
             </button>
           </div>
 
-          <!-- Logged-in state: Google avatar, display name, and Sign out -->
+          <!-- Logged-in state: Admin link (if admin), My Orders, Google avatar, display name, and Sign out -->
           <div id="auth-logged-in" class="nav-user hidden">
+            <a href="admin.html" id="admin-nav-link" class="btn-outline btn-admin-link hidden" aria-label="Open Admin Dashboard">
+              <i class="fa fa-shield" aria-hidden="true"></i>
+              <span>Admin</span>
+            </a>
+            <button type="button" id="orders-btn" class="btn-outline" aria-label="View your order history">
+              <i class="fa fa-list-alt" aria-hidden="true"></i>
+              <span>My Orders</span>
+            </button>
             <div class="user-profile">
               <img id="user-avatar-img" class="avatar-img hidden" alt="" referrerpolicy="no-referrer" />
               <span id="user-avatar-fallback" class="avatar" aria-hidden="true">?</span>
@@ -473,6 +481,47 @@
         </div>
       </div>
 
+      <div id="checkout-details" class="checkout-details hidden">
+        <div class="checkout-field">
+          <label for="delivery-address">Delivery Address <span class="req">*</span></label>
+          <input
+            type="text"
+            id="delivery-address"
+            placeholder="Street, building/unit, barangay or city"
+            autocomplete="street-address"
+            required
+          />
+          <p id="delivery-address-error" class="field-error hidden">Please enter your delivery address.</p>
+        </div>
+
+        <div class="checkout-field">
+          <label for="order-notes">Delivery Notes <span class="opt">(optional)</span></label>
+          <input
+            type="text"
+            id="order-notes"
+            placeholder="Landmarks, gate code, or special instructions"
+          />
+        </div>
+
+        <div class="checkout-field">
+          <span class="checkout-label">Payment Method</span>
+          <div class="payment-options" role="radiogroup" aria-label="Payment method">
+            <label class="payment-option">
+              <input type="radio" name="payment-method" value="Cash on Delivery" checked />
+              <span>💵 Cash on Delivery</span>
+            </label>
+            <label class="payment-option">
+              <input type="radio" name="payment-method" value="GCash" />
+              <span>📱 GCash</span>
+            </label>
+            <label class="payment-option">
+              <input type="radio" name="payment-method" value="Card" />
+              <span>💳 Card</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
       <div id="cart-summary" class="cart-summary hidden">
         <div class="summary-row"><span>Subtotal</span><span id="cart-subtotal">$0.00</span></div>
         <div class="summary-row"><span>Delivery</span><span id="cart-delivery">$1.99</span></div>
@@ -482,6 +531,31 @@
       <div class="modal-actions">
         <button type="button" id="checkout-btn" class="btn-primary">Place Order</button>
         <button type="button" class="btn-ghost" data-close-modal="cart-modal">Continue browsing</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== MY ORDERS MODAL (Protected) ========== -->
+  <div id="orders-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="orders-modal-title">
+    <div class="modal-card modal-wide">
+      <button type="button" class="modal-close" data-close-modal="orders-modal" aria-label="Close">
+        <i class="fa fa-times" aria-hidden="true"></i>
+      </button>
+      <div class="orders-modal-top">
+        <div>
+          <h2 id="orders-modal-title" class="form-heading">My Orders</h2>
+          <p class="form-subtext orders-subtext">Track your live QuickBite delivery status.</p>
+        </div>
+        <button type="button" id="orders-refresh-btn" class="btn-outline btn-sm" aria-label="Refresh order statuses">
+          <i class="fa fa-refresh" aria-hidden="true"></i>
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      <div id="orders-list" class="orders-list"></div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" data-close-modal="orders-modal">Close</button>
       </div>
     </div>
   </div>

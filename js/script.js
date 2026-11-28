@@ -12,6 +12,11 @@ import {
   getSession,
   onAuthStateChange,
   fetchUserProfile,
+  fetchUserFavorites,
+  addUserFavorite,
+  removeUserFavorite,
+  createUserOrder,
+  fetchUserOrders,
 } from './supabase.js';
 
 const CATEGORY_LABELS = {
@@ -301,6 +306,8 @@ const dishEmptyStateEl = document.getElementById('dish-empty-state');
 
 const cartBtn = document.getElementById('cart-btn');
 const cartCountEl = document.getElementById('cart-count');
+const adminNavLink = document.getElementById('admin-nav-link');
+const ordersBtn = document.getElementById('orders-btn');
 const promoCtaBtn = document.getElementById('promo-cta');
 
 const authModal = document.getElementById('auth-modal');
@@ -318,11 +325,19 @@ const menuViewBagBtn = document.getElementById('menu-view-bag-btn');
 const cartModal = document.getElementById('cart-modal');
 const cartItemsList = document.getElementById('cart-items-list');
 const cartGiftBanner = document.getElementById('cart-gift-banner');
+const checkoutDetailsEl = document.getElementById('checkout-details');
+const deliveryAddressInput = document.getElementById('delivery-address');
+const deliveryAddressError = document.getElementById('delivery-address-error');
+const orderNotesInput = document.getElementById('order-notes');
 const cartSummaryEl = document.getElementById('cart-summary');
 const cartSubtotalEl = document.getElementById('cart-subtotal');
 const cartDeliveryEl = document.getElementById('cart-delivery');
 const cartTotalEl = document.getElementById('cart-total');
 const checkoutBtn = document.getElementById('checkout-btn');
+
+const ordersModal = document.getElementById('orders-modal');
+const ordersListEl = document.getElementById('orders-list');
+const ordersRefreshBtn = document.getElementById('orders-refresh-btn');
 
 /* ---------- Intro Cutscene (~2.8s) ---------- */
 let cutsceneFadeTimer = null;
@@ -454,7 +469,7 @@ function closeModal(modalEl) {
 }
 
 function closeAllModals() {
-  [authModal, menuModal, cartModal].forEach(m => m.classList.add('hidden'));
+  [authModal, menuModal, cartModal, ordersModal].forEach(m => m.classList.add('hidden'));
 }
 
 document.querySelectorAll('[data-close-modal]').forEach(btn => {
@@ -464,7 +479,7 @@ document.querySelectorAll('[data-close-modal]').forEach(btn => {
   });
 });
 
-[authModal, menuModal, cartModal].forEach(modalEl => {
+[authModal, menuModal, cartModal, ordersModal].forEach(modalEl => {
   modalEl.addEventListener('click', e => {
     if (e.target === modalEl) closeModal(modalEl);
   });
@@ -476,8 +491,10 @@ document.addEventListener('keydown', e => {
     return;
   }
 
-  // Check topmost modal first (authModal sits above menuModal/cartModal)
-  const openDialog = [authModal, cartModal, menuModal].find(m => !m.classList.contains('hidden'));
+  // Check topmost modal first (authModal sits above menuModal/cartModal/ordersModal)
+  const openDialog = [authModal, ordersModal, cartModal, menuModal].find(
+    m => !m.classList.contains('hidden')
+  );
   if (!openDialog) return;
 
   if (e.key === 'Escape') {
@@ -519,6 +536,7 @@ function buildUserViewModel(authUser, profileRow = null) {
     fullName,
     firstName,
     avatarUrl,
+    role: profileRow?.role || 'customer',
   };
 }
 
@@ -528,6 +546,7 @@ function renderAuthUI(userModel) {
   if (!userModel) {
     authLoggedOutEl.classList.remove('hidden');
     authLoggedInEl.classList.add('hidden');
+    adminNavLink.classList.add('hidden');
     greetingNameEl.textContent = 'there';
     userDisplayNameEl.textContent = '';
     userAvatarImg.src = '';
@@ -542,6 +561,7 @@ function renderAuthUI(userModel) {
 
   authLoggedOutEl.classList.add('hidden');
   authLoggedInEl.classList.remove('hidden');
+  adminNavLink.classList.toggle('hidden', userModel.role !== 'admin');
   greetingNameEl.textContent = userModel.firstName;
   userDisplayNameEl.textContent = userModel.fullName;
   userAvatarFallback.textContent = getInitials(userModel.fullName);
@@ -556,7 +576,7 @@ function renderAuthUI(userModel) {
     userAvatarFallback.classList.remove('hidden');
   }
 
-  loadFavoritesForUser(userModel.id);
+  loadFavoritesCache(userModel.id);
   renderFavoritesUI();
   renderDishGrid();
 }
@@ -629,12 +649,12 @@ logoutBtn.addEventListener('click', async () => {
   }
 });
 
-/* ---------- Favorites (Auth-gated & persisted per user) ---------- */
+/* ---------- Favorites (Auth-gated & persisted in Supabase public.favorites) ---------- */
 function favoritesKey(userId) {
   return `quickbite:favorites:${userId}`;
 }
 
-function loadFavoritesForUser(userId) {
+function loadFavoritesCache(userId) {
   try {
     const stored = JSON.parse(localStorage.getItem(favoritesKey(userId)) || '[]');
     favorites = new Set(Array.isArray(stored) ? stored : []);
@@ -643,11 +663,23 @@ function loadFavoritesForUser(userId) {
   }
 }
 
-function saveFavoritesForUser(userId) {
+function saveFavoritesCache(userId) {
   try {
     localStorage.setItem(favoritesKey(userId), JSON.stringify([...favorites]));
   } catch {
     // Ignore storage quota issues in private browsing
+  }
+}
+
+async function hydrateFavoritesFromSupabase(userId) {
+  loadFavoritesCache(userId);
+  renderFavoritesUI();
+
+  const { data, error } = await fetchUserFavorites(userId);
+  if (!error && Array.isArray(data) && currentUser?.id === userId) {
+    favorites = new Set(data.map(row => row.restaurant_name));
+    saveFavoritesCache(userId);
+    renderFavoritesUI();
   }
 }
 
@@ -669,16 +701,41 @@ favButtons.forEach(btn => {
     requireAuth(
       'Sign in to save favorites',
       `Sign in with Google to save ${restaurantName} to your favorites list.`,
-      () => {
-        if (favorites.has(restaurantName)) {
+      async () => {
+        const userId = currentUser.id;
+        const wasFav = favorites.has(restaurantName);
+
+        // Optimistic UI update
+        if (wasFav) {
           favorites.delete(restaurantName);
-          showToast(`Removed ${restaurantName} from favorites.`, 'info');
         } else {
           favorites.add(restaurantName);
-          showToast(`Saved ${restaurantName} to favorites.`);
         }
-        saveFavoritesForUser(currentUser.id);
         renderFavoritesUI();
+
+        const { error } = wasFav
+          ? await removeUserFavorite(userId, restaurantName)
+          : await addUserFavorite(userId, restaurantName);
+
+        if (error) {
+          // Revert UI on DB error
+          if (wasFav) {
+            favorites.add(restaurantName);
+          } else {
+            favorites.delete(restaurantName);
+          }
+          renderFavoritesUI();
+          showToast(error.message || 'Could not update favorites.', 'error');
+          return;
+        }
+
+        saveFavoritesCache(userId);
+        showToast(
+          wasFav
+            ? `Removed ${restaurantName} from favorites.`
+            : `Saved ${restaurantName} to favorites.`,
+          wasFav ? 'info' : ''
+        );
       }
     );
   });
@@ -919,6 +976,7 @@ function adjustCartItem(restaurantId, item, delta) {
       itemId: item.id,
       restaurantId,
       restaurantName: restaurant.name,
+      category: restaurant.category,
       name: item.name,
       price: item.price,
       image: item.image || restaurant.image,
@@ -998,6 +1056,7 @@ function renderCartModal() {
     empty.textContent = 'Your bag is empty. Pick a restaurant or dish to start building your order!';
     cartItemsList.append(empty);
     cartGiftBanner.classList.add('hidden');
+    checkoutDetailsEl.classList.add('hidden');
     cartSummaryEl.classList.add('hidden');
     checkoutBtn.disabled = true;
     return;
@@ -1073,6 +1132,17 @@ function renderCartModal() {
 
   const totalQty = getCartItemCount();
   cartGiftBanner.classList.toggle('hidden', totalQty < 4);
+  checkoutDetailsEl.classList.remove('hidden');
+  if (currentUser && !deliveryAddressInput.value.trim()) {
+    try {
+      const savedAddr = localStorage.getItem(`quickbite:address:${currentUser.id}`);
+      if (savedAddr) deliveryAddressInput.value = savedAddr;
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+  deliveryAddressError.classList.add('hidden');
+  deliveryAddressInput.classList.remove('input-error');
   cartSubtotalEl.textContent = formatMoney(subtotal);
   cartDeliveryEl.textContent = delivery === 0 ? 'Free' : formatMoney(delivery);
   cartTotalEl.textContent = formatMoney(subtotal + delivery);
@@ -1133,24 +1203,350 @@ promoCtaBtn.addEventListener('click', () => {
   );
 });
 
-// Protected action: Placing an order
+// Protected action: Placing an order (persisted to Supabase public.orders)
+function calculateCartTotals() {
+  let subtotal = 0;
+  let deliveryFee = 0;
+  const seenRestaurants = new Set();
+
+  cart.forEach(entry => {
+    subtotal += entry.price * entry.qty;
+    if (!seenRestaurants.has(entry.restaurantId)) {
+      seenRestaurants.add(entry.restaurantId);
+      deliveryFee += entry.deliveryFee;
+    }
+  });
+
+  const itemCount = getCartItemCount();
+  return {
+    itemCount,
+    subtotal,
+    deliveryFee,
+    total: subtotal + deliveryFee,
+    freeGift: itemCount >= 4,
+  };
+}
+
+deliveryAddressInput.addEventListener('input', () => {
+  if (deliveryAddressInput.value.trim()) {
+    deliveryAddressError.classList.add('hidden');
+    deliveryAddressInput.classList.remove('input-error');
+  }
+});
+
 checkoutBtn.addEventListener('click', () => {
   requireAuth(
     'Sign in to place your order',
     'Sign in with Google to confirm and track your QuickBite delivery.',
-    () => {
+    async () => {
       if (cart.length === 0) return;
-      const totalItems = getCartItemCount();
-      const giftNote = totalItems >= 4 ? ' (including your free gift!)' : '';
-      cart = [];
-      updateCartBadge();
-      renderDishGrid();
-      closeModal(cartModal);
-      showToast(
-        `Order placed for ${currentUser.firstName}! ${totalItems} item${totalItems === 1 ? '' : 's'} on the way${giftNote}`
-      );
+
+      const deliveryAddress = deliveryAddressInput.value.trim();
+      if (!deliveryAddress) {
+        deliveryAddressError.classList.remove('hidden');
+        deliveryAddressInput.classList.add('input-error');
+        deliveryAddressInput.focus();
+        return;
+      }
+
+      const orderNotes = orderNotesInput.value.trim();
+      const selectedPayment =
+        document.querySelector('input[name="payment-method"]:checked')?.value || 'Cash on Delivery';
+
+      const totals = calculateCartTotals();
+      const orderItems = cart.map(entry => ({
+        item_id: entry.itemId,
+        restaurant_id: entry.restaurantId,
+        restaurant_name: entry.restaurantName,
+        category: entry.category || RESTAURANTS[entry.restaurantId]?.category || 'other',
+        name: entry.name,
+        price: entry.price,
+        qty: entry.qty,
+        image: entry.image,
+      }));
+
+      checkoutBtn.disabled = true;
+      checkoutBtn.textContent = 'Placing order…';
+
+      try {
+        const { error } = await createUserOrder({
+          userId: currentUser.id,
+          items: orderItems,
+          itemCount: totals.itemCount,
+          subtotal: totals.subtotal,
+          deliveryFee: totals.deliveryFee,
+          total: totals.total,
+          freeGift: totals.freeGift,
+          deliveryAddress,
+          orderNotes,
+          paymentMethod: selectedPayment,
+        });
+
+        if (error) {
+          showToast(error.message || 'Could not save your order. Please try again.', 'error');
+          checkoutBtn.disabled = false;
+          checkoutBtn.textContent = 'Place Order';
+          return;
+        }
+
+        try {
+          localStorage.setItem(`quickbite:address:${currentUser.id}`, deliveryAddress);
+        } catch {
+          // Ignore storage restrictions
+        }
+
+        const giftNote = totals.freeGift ? ' (including your free gift!)' : '';
+        cart = [];
+        orderNotesInput.value = '';
+        updateCartBadge();
+        renderDishGrid();
+        closeModal(cartModal);
+        showToast(
+          `Order placed for ${currentUser.firstName}! ${totals.itemCount} item${
+            totals.itemCount === 1 ? '' : 's'
+          } via ${selectedPayment}${giftNote}`
+        );
+      } finally {
+        checkoutBtn.textContent = 'Place Order';
+        checkoutBtn.disabled = cart.length === 0;
+      }
     }
   );
+});
+
+/* ---------- My Orders Modal (Reads from Supabase public.orders + Live 4-Step Tracker) ---------- */
+const ORDER_STEPS = [
+  { key: 'confirmed', label: 'Confirmed' },
+  { key: 'preparing', label: 'Preparing' },
+  { key: 'out_for_delivery', label: 'Out for Delivery' },
+  { key: 'delivered', label: 'Delivered' },
+];
+
+const STATUS_META = {
+  confirmed: { label: 'Confirmed', icon: 'fa-check-circle', cls: 'status-confirmed' },
+  preparing: { label: 'Preparing', icon: 'fa-cutlery', cls: 'status-preparing' },
+  out_for_delivery: { label: 'Out for Delivery', icon: 'fa-motorcycle', cls: 'status-delivery' },
+  delivered: { label: 'Delivered', icon: 'fa-flag-checkered', cls: 'status-delivered' },
+  cancelled: { label: 'Cancelled', icon: 'fa-times-circle', cls: 'status-cancelled' },
+};
+
+function formatOrderDate(isoString) {
+  if (!isoString) return '';
+  try {
+    return new Date(isoString).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return isoString;
+  }
+}
+
+function buildOrderTracker(status) {
+  if (status === 'cancelled') {
+    const cancelled = document.createElement('div');
+    cancelled.className = 'order-cancelled-banner';
+    cancelled.innerHTML =
+      '<i class="fa fa-times-circle" aria-hidden="true"></i><span>This order was cancelled.</span>';
+    return cancelled;
+  }
+
+  const currentIndex = Math.max(
+    0,
+    ORDER_STEPS.findIndex(s => s.key === status)
+  );
+
+  const tracker = document.createElement('div');
+  tracker.className = 'order-tracker';
+  tracker.setAttribute('aria-label', `Order status: ${STATUS_META[status]?.label || status}`);
+
+  ORDER_STEPS.forEach((step, idx) => {
+    const stepEl = document.createElement('div');
+    stepEl.className = 'tracker-step';
+    if (idx < currentIndex) stepEl.classList.add('done');
+    else if (idx === currentIndex) stepEl.classList.add('active');
+
+    const dot = document.createElement('span');
+    dot.className = 'tracker-dot';
+    dot.innerHTML =
+      idx <= currentIndex
+        ? '<i class="fa fa-check" aria-hidden="true"></i>'
+        : `<span>${idx + 1}</span>`;
+
+    const label = document.createElement('span');
+    label.className = 'tracker-label';
+    label.textContent = step.label;
+
+    stepEl.append(dot, label);
+    tracker.append(stepEl);
+  });
+
+  return tracker;
+}
+
+function renderOrdersList(orders, errorMessage = '') {
+  ordersListEl.innerHTML = '';
+
+  if (errorMessage) {
+    const err = document.createElement('p');
+    err.className = 'cart-empty';
+    err.textContent = errorMessage;
+    ordersListEl.append(err);
+    return;
+  }
+
+  if (!orders || orders.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'cart-empty';
+    empty.textContent = 'No orders yet. Add dishes to your bag to place your first QuickBite order!';
+    ordersListEl.append(empty);
+    return;
+  }
+
+  orders.forEach(order => {
+    const statusKey = order.status || 'confirmed';
+    const meta = STATUS_META[statusKey] || STATUS_META.confirmed;
+
+    const card = document.createElement('article');
+    card.className = 'order-card';
+
+    const head = document.createElement('div');
+    head.className = 'order-card-head';
+
+    const leftMeta = document.createElement('div');
+    leftMeta.className = 'order-head-meta';
+    const idTag = document.createElement('span');
+    idTag.className = 'order-id-tag';
+    idTag.textContent = `#${String(order.id || '').slice(0, 8).toUpperCase()}`;
+    const dateEl = document.createElement('span');
+    dateEl.className = 'order-date';
+    dateEl.textContent = formatOrderDate(order.created_at);
+    leftMeta.append(idTag, dateEl);
+
+    const statusEl = document.createElement('span');
+    statusEl.className = `order-status ${meta.cls}`;
+    statusEl.innerHTML = `<i class="fa ${meta.icon}" aria-hidden="true"></i> `;
+    statusEl.append(document.createTextNode(meta.label));
+    head.append(leftMeta, statusEl);
+
+    card.append(head, buildOrderTracker(statusKey));
+
+    // Delivery & payment details
+    if (order.delivery_address || order.payment_method || order.order_notes) {
+      const details = document.createElement('div');
+      details.className = 'order-delivery-meta';
+
+      if (order.delivery_address) {
+        const addr = document.createElement('p');
+        addr.innerHTML = '<i class="fa fa-map-marker" aria-hidden="true"></i> ';
+        addr.append(document.createTextNode(order.delivery_address));
+        details.append(addr);
+      }
+
+      if (order.payment_method) {
+        const pay = document.createElement('span');
+        pay.className = 'order-payment-pill';
+        pay.textContent = order.payment_method;
+        details.append(pay);
+      }
+
+      if (order.order_notes) {
+        const note = document.createElement('p');
+        note.className = 'order-note-line';
+        note.innerHTML = '<i class="fa fa-sticky-note-o" aria-hidden="true"></i> ';
+        note.append(document.createTextNode(order.order_notes));
+        details.append(note);
+      }
+
+      card.append(details);
+    }
+
+    const itemsWrap = document.createElement('div');
+    itemsWrap.className = 'order-items-list';
+    const orderItems = Array.isArray(order.items) ? order.items : [];
+    orderItems.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'order-item-row';
+
+      const left = document.createElement('div');
+      left.className = 'order-item-left';
+      if (item.image) {
+        const thumb = document.createElement('img');
+        thumb.className = 'order-item-thumb';
+        thumb.src = encodeURI(item.image);
+        thumb.alt = item.name || 'Dish';
+        thumb.loading = 'lazy';
+        left.append(thumb);
+      }
+      const name = document.createElement('span');
+      name.className = 'order-item-name';
+      name.textContent = `${item.qty || 1}× ${item.name || 'Item'}`;
+      left.append(name);
+
+      const linePrice = document.createElement('span');
+      linePrice.className = 'order-item-price';
+      linePrice.textContent = formatMoney(Number(item.price || 0) * Number(item.qty || 1));
+
+      row.append(left, linePrice);
+      itemsWrap.append(row);
+    });
+
+    card.append(itemsWrap);
+
+    if (order.free_gift) {
+      const giftTag = document.createElement('div');
+      giftTag.className = 'order-gift-tag';
+      giftTag.textContent = '🎁 Included free treat (4+ items)';
+      card.append(giftTag);
+    }
+
+    const foot = document.createElement('div');
+    foot.className = 'order-card-foot';
+    const countText = document.createElement('span');
+    const count = Number(order.item_count || orderItems.reduce((s, i) => s + Number(i.qty || 1), 0));
+    countText.textContent = `${count} item${count === 1 ? '' : 's'} · Delivery ${
+      Number(order.delivery_fee || 0) === 0 ? 'Free' : formatMoney(Number(order.delivery_fee))
+    }`;
+    const totalEl = document.createElement('span');
+    totalEl.className = 'order-total-val';
+    totalEl.textContent = formatMoney(Number(order.total || 0));
+    foot.append(countText, totalEl);
+
+    card.append(foot);
+    ordersListEl.append(card);
+  });
+}
+
+async function loadMyOrders() {
+  if (!currentUser) return;
+  ordersListEl.innerHTML = '<p class="cart-empty">Loading your orders…</p>';
+  const { data, error } = await fetchUserOrders(currentUser.id);
+  if (error) {
+    renderOrdersList([], error.message || 'Could not load your orders.');
+    return;
+  }
+  renderOrdersList(data);
+}
+
+ordersBtn.addEventListener('click', () => {
+  requireAuth(
+    'Sign in to view your orders',
+    'Sign in with Google to see your QuickBite order history.',
+    () => {
+      openModal(ordersModal);
+      loadMyOrders();
+    }
+  );
+});
+
+ordersRefreshBtn.addEventListener('click', async () => {
+  ordersRefreshBtn.disabled = true;
+  await loadMyOrders();
+  ordersRefreshBtn.disabled = false;
+  showToast('Order statuses refreshed.', 'info');
 });
 
 /* ---------- Supabase Session Bootstrap & Listener ---------- */
@@ -1189,8 +1585,11 @@ async function syncSessionUser(session, { announceSignIn = false } = {}) {
   if (isSameUser) return;
   lastHydratedUserId = session.user.id;
 
-  // Hydrate from public.profiles (protected by RLS) if the schema has been applied
-  const { data: profileRow } = await fetchUserProfile(session.user.id);
+  // Hydrate profile + favorites from Supabase (protected by RLS)
+  const [{ data: profileRow }] = await Promise.all([
+    fetchUserProfile(session.user.id),
+    hydrateFavoritesFromSupabase(session.user.id),
+  ]);
   if (profileRow && currentUser?.id === session.user.id) {
     renderAuthUI(buildUserViewModel(session.user, profileRow));
   }
