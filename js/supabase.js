@@ -233,21 +233,36 @@ export async function cancelUserOrder(orderId, userId) {
 }
 
 /**
- * Deletes the signed-in user's own order ONLY if its status is 'cancelled'.
+ * Permanently deletes the signed-in user's own order ONLY if its status is 'cancelled'.
+ * Verifies at least one row was actually removed in Postgres (PostgREST returns 0 rows without error when RLS blocks).
  */
 export async function deleteUserCancelledOrder(orderId, userId) {
   if (!supabase || !orderId || !userId) {
-    return { error: new Error('Missing order or user ID.') };
+    return { deleted: false, error: new Error('Missing order or user ID.') };
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('orders')
     .delete()
     .eq('id', orderId)
     .eq('user_id', userId)
-    .eq('status', 'cancelled');
+    .eq('status', 'cancelled')
+    .select('id');
 
-  return { error };
+  if (error) {
+    return { deleted: false, error };
+  }
+
+  if (!data || data.length === 0) {
+    return {
+      deleted: false,
+      error: new Error(
+        'Order was not deleted in the database. Make sure the DELETE RLS policy on public.orders has been run in Supabase SQL Editor.'
+      ),
+    };
+  }
+
+  return { deleted: true, error: null };
 }
 
 /* =========================================================
@@ -289,20 +304,35 @@ export async function updateOrderStatusAdmin(orderId, status) {
 }
 
 /**
- * Deletes a cancelled order in public.orders (admin only).
+ * Permanently deletes a cancelled order in public.orders (admin only).
+ * Verifies the row was actually deleted in Postgres.
  */
 export async function deleteCancelledOrderAdmin(orderId) {
   if (!supabase || !orderId) {
-    return { error: new Error('Missing order ID.') };
+    return { deleted: false, error: new Error('Missing order ID.') };
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('orders')
     .delete()
     .eq('id', orderId)
-    .eq('status', 'cancelled');
+    .eq('status', 'cancelled')
+    .select('id');
 
-  return { error };
+  if (error) {
+    return { deleted: false, error };
+  }
+
+  if (!data || data.length === 0) {
+    return {
+      deleted: false,
+      error: new Error(
+        'Order was not deleted in the database. Make sure the admin DELETE RLS policy on public.orders has been run in Supabase SQL Editor.'
+      ),
+    };
+  }
+
+  return { deleted: true, error: null };
 }
 
 /**

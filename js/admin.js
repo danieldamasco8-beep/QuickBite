@@ -410,9 +410,9 @@ function renderOrdersTable() {
       delBtn.addEventListener('click', async () => {
         delBtn.disabled = true;
         delBtn.textContent = 'Deleting…';
-        const { error } = await deleteCancelledOrderAdmin(order.id);
-        if (error) {
-          showToast(error.message || 'Could not delete cancelled order.', 'error');
+        const { deleted, error } = await deleteCancelledOrderAdmin(order.id);
+        if (error || !deleted) {
+          showToast(error?.message || 'Could not delete cancelled order.', 'error');
           delBtn.disabled = false;
           delBtn.innerHTML = '<i class="fa fa-trash-o" aria-hidden="true"></i> Delete';
           return;
@@ -422,7 +422,7 @@ function renderOrdersTable() {
         renderOrdersTable();
         renderAnalytics();
         renderCustomersTable();
-        showToast(`Cancelled order #${String(order.id).slice(0, 8).toUpperCase()} deleted.`, 'info');
+        showToast(`Order #${String(order.id).slice(0, 8).toUpperCase()} permanently deleted.`, 'info');
       });
       statusStack.append(delBtn);
     }

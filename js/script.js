@@ -1579,15 +1579,18 @@ function renderOrdersList(orders, errorMessage = '') {
       deleteBtn.addEventListener('click', async () => {
         deleteBtn.disabled = true;
         deleteBtn.textContent = 'Deleting…';
-        const { error } = await deleteUserCancelledOrder(order.id, currentUser.id);
-        if (error) {
-          showToast(error.message || 'Could not delete this cancelled order.', 'error');
+        const { deleted, error } = await deleteUserCancelledOrder(order.id, currentUser.id);
+        if (error || !deleted) {
+          showToast(error?.message || 'Could not delete this cancelled order.', 'error');
           deleteBtn.disabled = false;
           deleteBtn.innerHTML = '<i class="fa fa-trash-o" aria-hidden="true"></i> Delete Order';
           return;
         }
-        showToast(`Cancelled order #${String(order.id).slice(0, 8).toUpperCase()} deleted.`, 'info');
-        await loadMyOrders();
+        card.remove();
+        if (!ordersListEl.querySelector('.order-card')) {
+          renderOrdersList([]);
+        }
+        showToast(`Order #${String(order.id).slice(0, 8).toUpperCase()} permanently deleted.`, 'info');
       });
       deleteRow.append(deleteBtn);
       card.append(deleteRow);
