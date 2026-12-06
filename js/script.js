@@ -18,6 +18,7 @@ import {
   createUserOrder,
   fetchUserOrders,
   cancelUserOrder,
+  deleteUserCancelledOrder,
 } from './supabase.js';
 
 const CATEGORY_LABELS = {
@@ -1565,6 +1566,31 @@ function renderOrdersList(orders, errorMessage = '') {
       });
       cancelRow.append(cancelBtn);
       card.append(cancelRow);
+    }
+
+    // Allow permanently deleting an order once it has been cancelled
+    if (statusKey === 'cancelled' && currentUser) {
+      const deleteRow = document.createElement('div');
+      deleteRow.className = 'order-cancel-row';
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn-danger-outline btn-sm';
+      deleteBtn.innerHTML = '<i class="fa fa-trash-o" aria-hidden="true"></i> Delete Order';
+      deleteBtn.addEventListener('click', async () => {
+        deleteBtn.disabled = true;
+        deleteBtn.textContent = 'Deleting…';
+        const { error } = await deleteUserCancelledOrder(order.id, currentUser.id);
+        if (error) {
+          showToast(error.message || 'Could not delete this cancelled order.', 'error');
+          deleteBtn.disabled = false;
+          deleteBtn.innerHTML = '<i class="fa fa-trash-o" aria-hidden="true"></i> Delete Order';
+          return;
+        }
+        showToast(`Cancelled order #${String(order.id).slice(0, 8).toUpperCase()} deleted.`, 'info');
+        await loadMyOrders();
+      });
+      deleteRow.append(deleteBtn);
+      card.append(deleteRow);
     }
 
     ordersListEl.append(card);

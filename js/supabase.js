@@ -232,6 +232,24 @@ export async function cancelUserOrder(orderId, userId) {
   return { data, error };
 }
 
+/**
+ * Deletes the signed-in user's own order ONLY if its status is 'cancelled'.
+ */
+export async function deleteUserCancelledOrder(orderId, userId) {
+  if (!supabase || !orderId || !userId) {
+    return { error: new Error('Missing order or user ID.') };
+  }
+
+  const { error } = await supabase
+    .from('orders')
+    .delete()
+    .eq('id', orderId)
+    .eq('user_id', userId)
+    .eq('status', 'cancelled');
+
+  return { error };
+}
+
 /* =========================================================
    ADMIN HELPERS (Protected by public.is_admin() RLS)
    ========================================================= */
@@ -268,6 +286,23 @@ export async function updateOrderStatusAdmin(orderId, status) {
     .single();
 
   return { data, error };
+}
+
+/**
+ * Deletes a cancelled order in public.orders (admin only).
+ */
+export async function deleteCancelledOrderAdmin(orderId) {
+  if (!supabase || !orderId) {
+    return { error: new Error('Missing order ID.') };
+  }
+
+  const { error } = await supabase
+    .from('orders')
+    .delete()
+    .eq('id', orderId)
+    .eq('status', 'cancelled');
+
+  return { error };
 }
 
 /**

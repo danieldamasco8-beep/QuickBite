@@ -13,6 +13,7 @@ import {
   fetchUserProfile,
   fetchAllOrdersAdmin,
   updateOrderStatusAdmin,
+  deleteCancelledOrderAdmin,
   fetchAllProfilesAdmin,
   fetchAllFavoritesAdmin,
 } from './supabase.js';
@@ -392,14 +393,41 @@ function renderOrdersTable() {
       select.className = `status-select select-${order.status}`;
       renderKPIs();
       renderAnalytics();
-      if (activeStatusFilter !== 'all' && order.status !== activeStatusFilter) {
-        renderOrdersTable();
-      }
+      renderOrdersTable();
       const label = ORDER_STATUSES.find(s => s.value === order.status)?.label || order.status;
       showToast(`Order #${String(order.id).slice(0, 8).toUpperCase()} updated to ${label}.`);
     });
 
-    tdStatus.append(select);
+    const statusStack = document.createElement('div');
+    statusStack.className = 'admin-status-stack';
+    statusStack.append(select);
+
+    if (order.status === 'cancelled') {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-danger-outline btn-xs';
+      delBtn.innerHTML = '<i class="fa fa-trash-o" aria-hidden="true"></i> Delete';
+      delBtn.addEventListener('click', async () => {
+        delBtn.disabled = true;
+        delBtn.textContent = 'Deleting…';
+        const { error } = await deleteCancelledOrderAdmin(order.id);
+        if (error) {
+          showToast(error.message || 'Could not delete cancelled order.', 'error');
+          delBtn.disabled = false;
+          delBtn.innerHTML = '<i class="fa fa-trash-o" aria-hidden="true"></i> Delete';
+          return;
+        }
+        allOrders = allOrders.filter(o => o.id !== order.id);
+        renderKPIs();
+        renderOrdersTable();
+        renderAnalytics();
+        renderCustomersTable();
+        showToast(`Cancelled order #${String(order.id).slice(0, 8).toUpperCase()} deleted.`, 'info');
+      });
+      statusStack.append(delBtn);
+    }
+
+    tdStatus.append(statusStack);
     tr.append(tdOrder, tdCustomer, tdItems, tdDelivery, tdTotal, tdStatus);
     ordersTbody.append(tr);
   });

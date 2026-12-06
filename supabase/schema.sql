@@ -207,7 +207,7 @@ create index if not exists orders_status_created_at_idx
   on public.orders (status, created_at desc);
 
 revoke all on table public.orders from anon;
-grant select, insert, update on table public.orders to authenticated;
+grant select, insert, update, delete on table public.orders to authenticated;
 
 alter table public.orders enable row level security;
 
@@ -247,6 +247,20 @@ create policy "Users can cancel their own confirmed orders"
   to authenticated
   using (auth.uid() = user_id and status = 'confirmed')
   with check (auth.uid() = user_id and status = 'cancelled');
+
+drop policy if exists "Users can delete their own cancelled orders" on public.orders;
+create policy "Users can delete their own cancelled orders"
+  on public.orders
+  for delete
+  to authenticated
+  using (auth.uid() = user_id and status = 'cancelled');
+
+drop policy if exists "Admins can delete cancelled orders" on public.orders;
+create policy "Admins can delete cancelled orders"
+  on public.orders
+  for delete
+  to authenticated
+  using (public.is_admin() and status = 'cancelled');
 
 -- ============================================================================
 -- 3. FAVORITES

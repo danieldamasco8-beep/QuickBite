@@ -1597,6 +1597,19 @@ h3,
   font-weight: 800;
 }
 
+.admin-status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.btn-xs {
+  padding: 0.28rem 0.6rem;
+  font-size: 0.76rem;
+  border-radius: 8px;
+}
+
 /* Realistic Checkout Form */
 .checkout-details {
   display: flex;
