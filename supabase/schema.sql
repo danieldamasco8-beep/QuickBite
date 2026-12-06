@@ -233,6 +233,14 @@ create policy "Admins can update all orders"
   using (public.is_admin())
   with check (public.is_admin());
 
+drop policy if exists "Users can cancel their own confirmed orders" on public.orders;
+create policy "Users can cancel their own confirmed orders"
+  on public.orders
+  for update
+  to authenticated
+  using (auth.uid() = user_id and status = 'confirmed')
+  with check (auth.uid() = user_id and status = 'cancelled');
+
 -- ============================================================================
 -- 3. FAVORITES
 -- ============================================================================

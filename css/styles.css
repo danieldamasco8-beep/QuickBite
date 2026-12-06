@@ -1548,6 +1548,55 @@ h3,
   font-size: 0.82rem;
 }
 
+.btn-danger-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  background: white;
+  border: 1.5px solid rgba(239, 83, 80, 0.45);
+  border-radius: 10px;
+  padding: 0.62rem 1rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--danger);
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: #FEE2E2;
+  border-color: var(--danger);
+  color: #991B1B;
+}
+
+.btn-danger-outline:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.modal-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.order-cancel-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgba(229, 231, 235, 0.85);
+}
+
+.kpi-peso {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
 /* Realistic Checkout Form */
 .checkout-details {
   display: flex;

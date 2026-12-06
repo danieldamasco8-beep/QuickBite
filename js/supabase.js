@@ -212,6 +212,26 @@ export async function fetchUserOrders(userId) {
   return { data: data ?? [], error };
 }
 
+/**
+ * Cancels the signed-in user's own order while its status is still 'confirmed'.
+ */
+export async function cancelUserOrder(orderId, userId) {
+  if (!supabase || !orderId || !userId) {
+    return { data: null, error: new Error('Missing order or user ID.') };
+  }
+
+  const { data, error } = await supabase
+    .from('orders')
+    .update({ status: 'cancelled' })
+    .eq('id', orderId)
+    .eq('user_id', userId)
+    .eq('status', 'confirmed')
+    .select(ORDER_SELECT_COLUMNS)
+    .single();
+
+  return { data, error };
+}
+
 /* =========================================================
    ADMIN HELPERS (Protected by public.is_admin() RLS)
    ========================================================= */

@@ -17,6 +17,7 @@ import {
   removeUserFavorite,
   createUserOrder,
   fetchUserOrders,
+  cancelUserOrder,
 } from './supabase.js';
 
 const CATEGORY_LABELS = {
@@ -27,34 +28,34 @@ const CATEGORY_LABELS = {
   dessert: '🍰 Dessert',
 };
 
-/* ---------- Restaurant & 25-Dish Catalog (100% of assets/ mapped) ---------- */
+/* ---------- Restaurant & 25-Dish Catalog (100% of assets/ mapped, PHP pricing) ---------- */
 const RESTAURANTS = {
   'nonnas-pizzeria': {
     name: "Nonna's Pizzeria",
     category: 'pizza',
     image: 'assets/pizza/pizza-5.jpg',
     cuisine: 'Pizza · Italian · 20–30 min',
-    deliveryFee: 1.99,
+    deliveryFee: 115,
     items: [
       {
         id: 'np-1',
         name: 'Pepperoni & Burrata Pesto Pie',
         desc: 'Wood-fired crust, creamy burrata, basil pesto & crisp pepperoni',
-        price: 16.5,
+        price: 955,
         image: 'assets/pizza/pizza-5.jpg',
       },
       {
         id: 'np-2',
         name: 'Artisan Margherita Pie',
         desc: 'San Marzano tomato, melted mozzarella & fresh basil leaves',
-        price: 14.5,
+        price: 840,
         image: 'assets/pizza/pizza-3.jpg',
       },
       {
         id: 'np-3',
         name: 'Cheesy BBQ Chicken Pizza',
         desc: 'Smoky glazed chicken, red onion & three-cheese blend',
-        price: 17.0,
+        price: 985,
         image: 'assets/pizza/pizza-2.jpg',
       },
     ],
@@ -64,41 +65,41 @@ const RESTAURANTS = {
     category: 'burgers',
     image: 'assets/burger/burger-5.jpg',
     cuisine: 'Burgers · American · 15–25 min',
-    deliveryFee: 0.99,
+    deliveryFee: 59,
     items: [
       {
         id: 'bs-1',
         name: 'Classic Cheeseburger',
         desc: 'Flame-seared beef patty, aged cheddar, crisp lettuce & house sauce',
-        price: 12.5,
+        price: 725,
         image: 'assets/burger/burger-5.jpg',
       },
       {
         id: 'bs-2',
         name: 'Crispy Chicken Burger',
         desc: 'Golden buttermilk chicken breast, slaw & tangy mayo on brioche',
-        price: 11.75,
+        price: 680,
         image: 'assets/burger/burger-1.jpg',
       },
       {
         id: 'bs-3',
         name: 'Double Bacon Queso Stack',
         desc: 'Double smash beef, smoky bacon strips & melted queso drizzle',
-        price: 15.25,
+        price: 885,
         image: 'assets/burger/burger-2.jpg',
       },
       {
         id: 'bs-4',
         name: 'Caramelized Onion Cheese Melt',
         desc: 'Smashed patty drenched in warm cheddar sauce & sweet onions',
-        price: 13.75,
+        price: 795,
         image: 'assets/burger/burger-3.jpg',
       },
       {
         id: 'bs-5',
         name: 'Loaded Smokehouse Burger',
         desc: 'Stacked double beef, cheddar, charred red onion & smoky BBQ glaze',
-        price: 14.5,
+        price: 840,
         image: 'assets/burger/burger-4.jpg',
       },
     ],
@@ -108,41 +109,41 @@ const RESTAURANTS = {
     category: 'sushi',
     image: 'assets/sushi/sushi-5.jpg',
     cuisine: 'Sushi · Japanese · 25–35 min',
-    deliveryFee: 2.49,
+    deliveryFee: 145,
     items: [
       {
         id: 'ss-1',
         name: 'Spicy Dragon Roll',
         desc: 'Shrimp tempura, avocado, spicy mayo drizzle & crisp tobiko',
-        price: 15.5,
+        price: 899,
         image: 'assets/sushi/sushi-1.jpg',
       },
       {
         id: 'ss-2',
         name: 'Crispy Ebi Tempura Roll',
         desc: 'Golden prawn tempura roll with toasted sesame & soy glaze',
-        price: 13.5,
+        price: 785,
         image: 'assets/sushi/sushi-2.jpg',
       },
       {
         id: 'ss-3',
         name: "Chef's Glazed Maki Boat",
         desc: 'Twelve-piece signature rolls with sweet unagi glaze & ginger',
-        price: 21.0,
+        price: 1220,
         image: 'assets/sushi/sushi-3.jpg',
       },
       {
         id: 'ss-4',
         name: 'Elegant Salmon Platter',
         desc: 'Fresh Atlantic salmon nigiri, sashimi & hand-rolled maki box',
-        price: 18.5,
+        price: 1075,
         image: 'assets/sushi/sushi-4.jpg',
       },
       {
         id: 'ss-5',
         name: 'Salmon Nigiri & Maki Duo',
         desc: 'Glossy hand-pressed salmon nigiri paired with avocado maki',
-        price: 16.75,
+        price: 970,
         image: 'assets/sushi/sushi-5.jpg',
       },
     ],
@@ -152,34 +153,34 @@ const RESTAURANTS = {
     category: 'salads',
     image: 'assets/salad/salad-3.jpg',
     cuisine: 'Salads · Healthy · 15–20 min',
-    deliveryFee: 1.49,
+    deliveryFee: 85,
     items: [
       {
         id: 'gb-1',
         name: 'Bacon & Egg Keto Bowl',
         desc: 'Smoky bacon, soft-boiled eggs, greens & creamy herb dressing',
-        price: 13.0,
+        price: 755,
         image: 'assets/salad/salad-1.jpg',
       },
       {
         id: 'gb-2',
         name: 'Classic Chicken Caesar',
         desc: 'Baby romaine, shaved parmesan, herb croutons & Caesar dressing',
-        price: 12.25,
+        price: 710,
         image: 'assets/salad/salad-2.jpg',
       },
       {
         id: 'gb-3',
         name: 'Protein Harvest Bowl',
         desc: 'Grilled chicken, jammy egg, sweet corn, tomatoes & crisp greens',
-        price: 13.5,
+        price: 785,
         image: 'assets/salad/salad-3.jpg',
       },
       {
         id: 'gb-4',
         name: 'Rainbow Garden Crunch',
         desc: 'Bell peppers, cucumber, cherry tomatoes & lemon vinaigrette',
-        price: 10.75,
+        price: 625,
         image: 'assets/salad/salad-4.jpg',
       },
     ],
@@ -189,41 +190,41 @@ const RESTAURANTS = {
     category: 'dessert',
     image: 'assets/sweets/sweets-3.jpg',
     cuisine: 'Dessert · Bakery · 20–30 min',
-    deliveryFee: 1.99,
+    deliveryFee: 115,
     items: [
       {
         id: 'st-1',
         name: 'Triple Chocolate Mousse Cup',
         desc: 'Layered Belgian chocolate mousse, sponge & cocoa shavings',
-        price: 7.75,
+        price: 450,
         image: 'assets/sweets/sweets-1.jpg',
       },
       {
         id: 'st-2',
         name: 'Double Fudge Brownie Plate',
         desc: 'Warm dark fudge brownies with whipped cream & fresh strawberries',
-        price: 8.0,
+        price: 465,
         image: 'assets/sweets/sweets-2.jpg',
       },
       {
         id: 'st-3',
         name: 'Fudge Brownie Sundae',
         desc: 'Warm chocolate brownie topped with vanilla ice cream & berries',
-        price: 8.5,
+        price: 495,
         image: 'assets/sweets/sweets-3.jpg',
       },
       {
         id: 'st-4',
         name: 'Molten Berry Lava Cake',
         desc: 'Warm dark chocolate cake with liquid ganache & fresh berries',
-        price: 9.25,
+        price: 535,
         image: 'assets/sweets/sweets-4.jpg',
       },
       {
         id: 'st-5',
         name: 'Caramel Flan de Queso',
         desc: 'Silky baked cream-cheese custard glazed in golden caramel',
-        price: 7.25,
+        price: 420,
         image: 'assets/sweets/sweets-5.jpg',
       },
     ],
@@ -239,21 +240,21 @@ const RESTAURANTS = {
         id: 'sc-1',
         name: 'Golden Classic Cheese Slice',
         desc: 'Bubbly oven-baked mozzarella over tangy marinara',
-        price: 4.0,
+        price: 230,
         image: 'assets/pizza/pizza-1.jpg',
       },
       {
         id: 'sc-2',
         name: 'NY Pepperoni Slice',
         desc: 'Crisp foldable crust with charred cup pepperoni & mozzarella',
-        price: 4.75,
+        price: 275,
         image: 'assets/pizza/pizza-4.jpg',
       },
       {
         id: 'sc-3',
         name: 'Supreme Cheese-Pull Slice',
         desc: 'Loaded artisan slice with melted provolone, herbs & veggies',
-        price: 5.5,
+        price: 320,
         image: 'assets/pizza/pizza-6.jpg',
       },
     ],
@@ -334,6 +335,7 @@ const cartSubtotalEl = document.getElementById('cart-subtotal');
 const cartDeliveryEl = document.getElementById('cart-delivery');
 const cartTotalEl = document.getElementById('cart-total');
 const checkoutBtn = document.getElementById('checkout-btn');
+const cancelOrderBtn = document.getElementById('cancel-order-btn');
 
 const ordersModal = document.getElementById('orders-modal');
 const ordersListEl = document.getElementById('orders-list');
@@ -413,7 +415,10 @@ brandLogoBtn.addEventListener('click', e => {
 
 /* ---------- Helpers ---------- */
 function formatMoney(amount) {
-  return `$${amount.toFixed(2)}`;
+  return `₱${Number(amount || 0).toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 function getInitials(name) {
@@ -1058,6 +1063,7 @@ function renderCartModal() {
     cartGiftBanner.classList.add('hidden');
     checkoutDetailsEl.classList.add('hidden');
     cartSummaryEl.classList.add('hidden');
+    cancelOrderBtn.classList.add('hidden');
     checkoutBtn.disabled = true;
     return;
   }
@@ -1147,6 +1153,7 @@ function renderCartModal() {
   cartDeliveryEl.textContent = delivery === 0 ? 'Free' : formatMoney(delivery);
   cartTotalEl.textContent = formatMoney(subtotal + delivery);
   cartSummaryEl.classList.remove('hidden');
+  cancelOrderBtn.classList.remove('hidden');
   checkoutBtn.disabled = false;
 }
 
@@ -1232,6 +1239,21 @@ deliveryAddressInput.addEventListener('input', () => {
     deliveryAddressError.classList.add('hidden');
     deliveryAddressInput.classList.remove('input-error');
   }
+});
+
+cancelOrderBtn.addEventListener('click', () => {
+  if (cart.length === 0) {
+    closeModal(cartModal);
+    return;
+  }
+  cart = [];
+  orderNotesInput.value = '';
+  deliveryAddressError.classList.add('hidden');
+  deliveryAddressInput.classList.remove('input-error');
+  updateCartBadge();
+  renderDishGrid();
+  closeModal(cartModal);
+  showToast('Order cancelled and bag cleared.', 'info');
 });
 
 checkoutBtn.addEventListener('click', () => {
@@ -1516,6 +1538,35 @@ function renderOrdersList(orders, errorMessage = '') {
     foot.append(countText, totalEl);
 
     card.append(foot);
+
+    // Allow cancelling while the order is still in 'confirmed' status
+    if (statusKey === 'confirmed' && currentUser) {
+      const cancelRow = document.createElement('div');
+      cancelRow.className = 'order-cancel-row';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn-danger-outline btn-sm';
+      cancelBtn.innerHTML = '<i class="fa fa-times-circle" aria-hidden="true"></i> Cancel Order';
+      cancelBtn.addEventListener('click', async () => {
+        cancelBtn.disabled = true;
+        cancelBtn.textContent = 'Cancelling…';
+        const { error } = await cancelUserOrder(order.id, currentUser.id);
+        if (error) {
+          showToast(
+            error.message || 'Could not cancel this order. It may already be preparing.',
+            'error'
+          );
+          cancelBtn.disabled = false;
+          cancelBtn.innerHTML = '<i class="fa fa-times-circle" aria-hidden="true"></i> Cancel Order';
+          return;
+        }
+        showToast(`Order #${String(order.id).slice(0, 8).toUpperCase()} cancelled.`, 'info');
+        await loadMyOrders();
+      });
+      cancelRow.append(cancelBtn);
+      card.append(cancelRow);
+    }
+
     ordersListEl.append(card);
   });
 }

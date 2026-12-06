@@ -93,7 +93,10 @@ const customersEmptyEl = document.getElementById('admin-customers-empty');
 
 /* ---------- Helpers ---------- */
 function formatMoney(amount) {
-  return `$${Number(amount || 0).toFixed(2)}`;
+  return `₱${Number(amount || 0).toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 function getInitials(name) {
