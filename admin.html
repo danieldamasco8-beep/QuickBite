@@ -156,6 +156,9 @@
           <button type="button" class="admin-tab active" role="tab" aria-selected="true" data-tab="orders">
             <i class="fa fa-list-alt" aria-hidden="true"></i> Orders
           </button>
+          <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="menu">
+            <i class="fa fa-tags" aria-hidden="true"></i> Menu &amp; Prices
+          </button>
           <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="analytics">
             <i class="fa fa-bar-chart" aria-hidden="true"></i> Sales Analytics
           </button>
@@ -205,7 +208,98 @@
           </div>
         </section>
 
-        <!-- TAB 2: SALES ANALYTICS -->
+        <!-- TAB 2: MENU & IRL PRICES -->
+        <section id="panel-menu" class="admin-panel hidden" role="tabpanel">
+          <div id="menu-db-notice" class="admin-notice hidden" role="alert">
+            <i class="fa fa-database" aria-hidden="true"></i>
+            <div>
+              <strong>Run the cleaned database schema to enable live IRL price editing.</strong>
+              <p>Open Supabase SQL Editor and run <code>supabase/schema.sql</code> to create <code>public.restaurants</code> and <code>public.menu_items</code>. Showing built-in defaults for now.</p>
+            </div>
+          </div>
+
+          <!-- Restaurant Delivery Fees -->
+          <div class="pricing-section-card">
+            <div class="pricing-card-head">
+              <div>
+                <h2>Kitchen Delivery Fees</h2>
+                <p class="analytics-sub">Update live delivery fees per restaurant (set ₱0 for Free delivery)</p>
+              </div>
+            </div>
+            <div id="admin-delivery-fees-grid" class="delivery-fees-grid"></div>
+          </div>
+
+          <!-- Food Prices Toolbar & Bulk Adjustments -->
+          <div class="pricing-section-card">
+            <div class="pricing-card-head">
+              <div>
+                <h2>Live Food Prices (IRL)</h2>
+                <p class="analytics-sub">Changes sync immediately to the storefront menu, bag, and future orders. Past order receipts keep their original paid price.</p>
+              </div>
+              <div class="pricing-head-actions">
+                <button type="button" id="admin-reset-prices-btn" class="btn-outline btn-sm" title="Stage default prices for visible dishes">
+                  <i class="fa fa-undo" aria-hidden="true"></i>
+                  <span>Reset Visible to Default</span>
+                </button>
+                <button type="button" id="admin-save-all-prices-btn" class="btn-primary btn-save-all hidden">
+                  <i class="fa fa-check" aria-hidden="true"></i>
+                  <span id="admin-save-all-label">Save All Changes</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="bulk-adjust-bar" aria-label="Quick bulk price adjustments">
+              <span class="bulk-label"><i class="fa fa-sliders" aria-hidden="true"></i> Bulk adjust visible dishes:</span>
+              <div class="bulk-quick-btns">
+                <button type="button" class="chip bulk-chip" data-bulk-type="percent" data-bulk-val="-10">-10%</button>
+                <button type="button" class="chip bulk-chip" data-bulk-type="percent" data-bulk-val="-5">-5%</button>
+                <button type="button" class="chip bulk-chip" data-bulk-type="percent" data-bulk-val="5">+5%</button>
+                <button type="button" class="chip bulk-chip" data-bulk-type="percent" data-bulk-val="10">+10%</button>
+                <button type="button" class="chip bulk-chip" data-bulk-type="flat" data-bulk-val="20">+₱20</button>
+                <button type="button" class="chip bulk-chip" data-bulk-type="flat" data-bulk-val="-20">-₱20</button>
+              </div>
+              <div class="bulk-custom-form">
+                <input type="number" id="bulk-custom-value" class="price-input bulk-input" placeholder="e.g. 15" step="any" aria-label="Custom price adjustment value" />
+                <select id="bulk-custom-mode" class="status-select bulk-select" aria-label="Adjustment mode">
+                  <option value="percent">%</option>
+                  <option value="flat">₱</option>
+                </select>
+                <button type="button" id="bulk-apply-btn" class="btn-outline btn-sm">Apply</button>
+              </div>
+            </div>
+
+            <div class="admin-toolbar">
+              <div class="chip-row admin-status-chips" id="admin-menu-resto-filters" role="group" aria-label="Filter dishes by kitchen"></div>
+
+              <div class="admin-search-wrap">
+                <i class="fa fa-search" aria-hidden="true"></i>
+                <input type="search" id="admin-menu-search" placeholder="Search dish name or kitchen…" aria-label="Search menu items" />
+              </div>
+            </div>
+
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Dish</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th>Default Price</th>
+                    <th>IRL Price (₱)</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-menu-tbody"></tbody>
+              </table>
+            </div>
+            <p id="admin-menu-empty" class="empty-state hidden">
+              <span>🍽️</span>
+              No dishes match your filter.
+            </p>
+          </div>
+        </section>
+
+        <!-- TAB 3: SALES ANALYTICS -->
         <section id="panel-analytics" class="admin-panel hidden" role="tabpanel">
           <div class="analytics-grid">
             <div class="analytics-card">
@@ -237,6 +331,7 @@
                 <thead>
                   <tr>
                     <th>Customer</th>
+                    <th>Saved Address</th>
                     <th>Role</th>
                     <th>Orders</th>
                     <th>Favorites</th>

@@ -266,7 +266,7 @@
           <div class="resto-body">
             <h3>Nonna's Pizzeria</h3>
             <p class="resto-cuisine">Pizza · Italian</p>
-            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.8</span><span>20–30 min</span><span>₱59 delivery</span></div>
+            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.8</span><span>20–30 min</span><span class="resto-delivery-fee">₱59 delivery</span></div>
             <div class="resto-preview-strip" aria-label="Menu preview photos">
               <img src="assets/pizza/pizza-5.jpg" alt="Pepperoni and Burrata Pesto Pie" loading="lazy" />
               <img src="assets/pizza/pizza-3.jpg" alt="Artisan Margherita Pie" loading="lazy" />
@@ -286,7 +286,7 @@
           <div class="resto-body">
             <h3>Burger Society</h3>
             <p class="resto-cuisine">Burgers · American</p>
-            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.6</span><span>15–25 min</span><span>₱49 delivery</span></div>
+            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.6</span><span>15–25 min</span><span class="resto-delivery-fee">₱49 delivery</span></div>
             <div class="resto-preview-strip" aria-label="Menu preview photos">
               <img src="assets/burger/burger-1.jpg" alt="Crispy Chicken Burger" loading="lazy" />
               <img src="assets/burger/burger-2.jpg" alt="Double Bacon Queso Stack" loading="lazy" />
@@ -307,7 +307,7 @@
           <div class="resto-body">
             <h3>Sakura Sushi Bar</h3>
             <p class="resto-cuisine">Sushi · Japanese</p>
-            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.9</span><span>25–35 min</span><span>₱69 delivery</span></div>
+            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.9</span><span>25–35 min</span><span class="resto-delivery-fee">₱69 delivery</span></div>
             <div class="resto-preview-strip" aria-label="Menu preview photos">
               <img src="assets/sushi/sushi-1.jpg" alt="Spicy Dragon Roll" loading="lazy" />
               <img src="assets/sushi/sushi-2.jpg" alt="Crispy Ebi Tempura Roll" loading="lazy" />
@@ -328,7 +328,7 @@
           <div class="resto-body">
             <h3>Green Bowl Co.</h3>
             <p class="resto-cuisine">Salads · Healthy</p>
-            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.5</span><span>15–20 min</span><span>₱49 delivery</span></div>
+            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.5</span><span>15–20 min</span><span class="resto-delivery-fee">₱49 delivery</span></div>
             <div class="resto-preview-strip" aria-label="Menu preview photos">
               <img src="assets/salad/salad-1.jpg" alt="Bacon and Egg Keto Bowl" loading="lazy" />
               <img src="assets/salad/salad-2.jpg" alt="Classic Chicken Caesar" loading="lazy" />
@@ -349,7 +349,7 @@
           <div class="resto-body">
             <h3>Sweet Tooth Bakery</h3>
             <p class="resto-cuisine">Dessert · Bakery</p>
-            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.7</span><span>20–30 min</span><span>₱59 delivery</span></div>
+            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.7</span><span>20–30 min</span><span class="resto-delivery-fee">₱59 delivery</span></div>
             <div class="resto-preview-strip" aria-label="Menu preview photos">
               <img src="assets/sweets/sweets-1.jpg" alt="Triple Chocolate Mousse Cup" loading="lazy" />
               <img src="assets/sweets/sweets-2.jpg" alt="Double Fudge Brownie Plate" loading="lazy" />
@@ -370,7 +370,7 @@
           <div class="resto-body">
             <h3>Slice Corner</h3>
             <p class="resto-cuisine">Pizza · By the slice</p>
-            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.4</span><span>10–20 min</span><span>Free delivery</span></div>
+            <div class="resto-meta"><span class="rating"><i class="fa fa-star"></i> 4.4</span><span>10–20 min</span><span class="resto-delivery-fee">Free delivery</span></div>
             <div class="resto-preview-strip" aria-label="Menu preview photos">
               <img src="assets/pizza/pizza-4.jpg" alt="NY Pepperoni Slice" loading="lazy" />
               <img src="assets/pizza/pizza-1.jpg" alt="Golden Classic Cheese Slice" loading="lazy" />
@@ -483,7 +483,13 @@
 
       <div id="checkout-details" class="checkout-details hidden">
         <div class="checkout-field">
-          <label for="delivery-address">Delivery Address <span class="req">*</span></label>
+          <div class="checkout-field-head">
+            <label for="delivery-address">Delivery Address <span class="req">*</span></label>
+            <span id="saved-address-status" class="saved-address-pill hidden">
+              <i class="fa fa-check-circle" aria-hidden="true"></i>
+              <span>Saved address auto-filled</span>
+            </span>
+          </div>
           <input
             type="text"
             id="delivery-address"

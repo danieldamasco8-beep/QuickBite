@@ -1,7 +1,10 @@
 /* =========================================================
    QuickBite — admin.js
-   Role-guarded Operations Dashboard (KPIs, Live Order Status
-   Updates, Sales Analytics, and Customer Directory).
+   Role-guarded Operations Dashboard:
+   - KPIs & Live Order Status Management
+   - Menu & Live IRL Price / Delivery Fee / Availability Editor
+   - Sales Analytics
+   - Customer Directory (with always-saved delivery address)
    ========================================================= */
 
 import {
@@ -11,12 +14,21 @@ import {
   getSession,
   onAuthStateChange,
   fetchUserProfile,
+  fetchLiveCatalog,
   fetchAllOrdersAdmin,
   updateOrderStatusAdmin,
   deleteCancelledOrderAdmin,
   fetchAllProfilesAdmin,
   fetchAllFavoritesAdmin,
+  updateMenuItemAdmin,
+  updateRestaurantDeliveryFeeAdmin,
 } from './supabase.js';
+import {
+  CATEGORY_LABELS,
+  buildCatalogFromRows,
+  cloneDefaultRestaurants,
+  flattenDishes,
+} from './catalog.js';
 
 const ORDER_STATUSES = [
   { value: 'confirmed', label: 'Confirmed' },
@@ -27,15 +39,6 @@ const ORDER_STATUSES = [
 ];
 
 const ACTIVE_STATUSES = new Set(['confirmed', 'preparing', 'out_for_delivery']);
-
-const CATEGORY_LABELS = {
-  pizza: '🍕 Pizza',
-  burgers: '🍔 Burgers',
-  sushi: '🍣 Sushi',
-  salads: '🥗 Salads',
-  dessert: '🍰 Dessert',
-  other: '🍽️ Other',
-};
 
 const RESTAURANT_TO_CATEGORY = {
   "Nonna's Pizzeria": 'pizza',
@@ -52,6 +55,11 @@ let allProfiles = [];
 let allFavorites = [];
 let profileById = new Map();
 let activeStatusFilter = 'all';
+
+let catalogMap = cloneDefaultRestaurants();
+let catalogFromDatabase = false;
+let activeMenuRestaurant = 'all';
+let pendingPriceEdits = new Map(); // itemId -> numeric draft price
 
 /* ---------- DOM Elements ---------- */
 const loadingSection = document.getElementById('admin-loading');
@@ -76,6 +84,7 @@ const kpiGiftsEl = document.getElementById('kpi-gifts');
 const tabButtons = document.querySelectorAll('.admin-tab');
 const panels = {
   orders: document.getElementById('panel-orders'),
+  menu: document.getElementById('panel-menu'),
   analytics: document.getElementById('panel-analytics'),
   customers: document.getElementById('panel-customers'),
 };
@@ -84,6 +93,20 @@ const statusChips = document.querySelectorAll('#admin-status-filters .chip');
 const orderSearchInput = document.getElementById('admin-order-search');
 const ordersTbody = document.getElementById('admin-orders-tbody');
 const ordersEmptyEl = document.getElementById('admin-orders-empty');
+
+const menuDbNoticeEl = document.getElementById('menu-db-notice');
+const deliveryFeesGridEl = document.getElementById('admin-delivery-fees-grid');
+const menuRestoFiltersEl = document.getElementById('admin-menu-resto-filters');
+const menuSearchInput = document.getElementById('admin-menu-search');
+const menuTbody = document.getElementById('admin-menu-tbody');
+const menuEmptyEl = document.getElementById('admin-menu-empty');
+const resetPricesBtn = document.getElementById('admin-reset-prices-btn');
+const saveAllPricesBtn = document.getElementById('admin-save-all-prices-btn');
+const saveAllLabelEl = document.getElementById('admin-save-all-label');
+const bulkQuickButtons = document.querySelectorAll('.bulk-chip');
+const bulkCustomValueInput = document.getElementById('bulk-custom-value');
+const bulkCustomModeSelect = document.getElementById('bulk-custom-mode');
+const bulkApplyBtn = document.getElementById('bulk-apply-btn');
 
 const topDishesEl = document.getElementById('analytics-top-dishes');
 const categoriesEl = document.getElementById('analytics-categories');
@@ -98,6 +121,12 @@ function formatMoney(amount) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+function roundPrice(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.round(num * 100) / 100);
 }
 
 function getInitials(name) {
@@ -321,7 +350,7 @@ function renderOrdersTable() {
     const orderItems = Array.isArray(order.items) ? order.items : [];
     orderItems.forEach(item => {
       const li = document.createElement('li');
-      li.textContent = `${item.qty || 1}× ${item.name || 'Item'}`;
+      li.textContent = `${item.qty || 1}× ${item.name || 'Item'} (${formatMoney(item.price)})`;
       itemsList.append(li);
     });
     tdItems.append(itemsList);
@@ -442,6 +471,466 @@ statusChips.forEach(chip => {
 });
 
 orderSearchInput.addEventListener('input', renderOrdersTable);
+
+/* =========================================================
+   MENU & IRL PRICE MANAGEMENT
+   ========================================================= */
+
+function getAllMenuDishes() {
+  return flattenDishes(catalogMap);
+}
+
+function getFilteredMenuDishes() {
+  const query = menuSearchInput.value.trim().toLowerCase();
+  return getAllMenuDishes().filter(dish => {
+    const matchesResto = activeMenuRestaurant === 'all' || dish.restaurantId === activeMenuRestaurant;
+    if (!matchesResto) return false;
+    if (!query) return true;
+    return (
+      dish.name.toLowerCase().includes(query) ||
+      dish.desc.toLowerCase().includes(query) ||
+      dish.restaurantName.toLowerCase().includes(query) ||
+      dish.category.toLowerCase().includes(query)
+    );
+  });
+}
+
+function findDishInCatalog(itemId) {
+  for (const resto of Object.values(catalogMap)) {
+    const found = resto.items.find(i => i.id === itemId);
+    if (found) return found;
+  }
+  return null;
+}
+
+function syncSaveAllButton() {
+  // Remove any pending entries that match current saved price
+  for (const [itemId, draftPrice] of pendingPriceEdits.entries()) {
+    const dish = findDishInCatalog(itemId);
+    if (!dish || Math.abs(Number(draftPrice) - Number(dish.price)) < 0.005) {
+      pendingPriceEdits.delete(itemId);
+    }
+  }
+
+  const count = pendingPriceEdits.size;
+  saveAllPricesBtn.classList.toggle('hidden', count === 0);
+  saveAllPricesBtn.disabled = !catalogFromDatabase || count === 0;
+  saveAllLabelEl.textContent = `Save All Changes (${count})`;
+}
+
+function renderDeliveryFeesGrid() {
+  deliveryFeesGridEl.innerHTML = '';
+
+  Object.values(catalogMap).forEach(resto => {
+    const card = document.createElement('div');
+    card.className = 'delivery-fee-card';
+
+    const info = document.createElement('div');
+    info.className = 'delivery-fee-head';
+
+    const thumb = document.createElement('img');
+    thumb.className = 'bar-dish-thumb';
+    thumb.src = encodeURI(resto.image);
+    thumb.alt = resto.name;
+    thumb.loading = 'lazy';
+
+    const textWrap = document.createElement('div');
+    const nameEl = document.createElement('strong');
+    nameEl.textContent = resto.name;
+    const catEl = document.createElement('span');
+    catEl.className = 'bar-sub';
+    catEl.textContent = CATEGORY_LABELS[resto.category] || resto.category;
+    textWrap.append(nameEl, catEl);
+    info.append(thumb, textWrap);
+
+    const controlRow = document.createElement('div');
+    controlRow.className = 'price-control-group';
+
+    const inputWrap = document.createElement('div');
+    inputWrap.className = 'peso-input-wrap';
+    const peso = document.createElement('span');
+    peso.className = 'peso-prefix';
+    peso.textContent = '₱';
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.step = '1';
+    input.className = 'price-input';
+    input.value = String(Number(resto.deliveryFee || 0));
+    input.disabled = !catalogFromDatabase;
+    input.setAttribute('aria-label', `${resto.name} delivery fee in PHP`);
+    inputWrap.append(peso, input);
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn-outline btn-xs';
+    saveBtn.textContent = 'Save';
+    saveBtn.disabled = true;
+
+    const updateBtnState = () => {
+      const nextVal = roundPrice(input.value);
+      const changed = Math.abs(nextVal - Number(resto.deliveryFee || 0)) >= 0.005;
+      saveBtn.disabled = !catalogFromDatabase || !changed;
+      saveBtn.classList.toggle('btn-save-dirty', changed && catalogFromDatabase);
+    };
+
+    input.addEventListener('input', updateBtnState);
+
+    const handleSaveFee = async () => {
+      const nextFee = roundPrice(input.value);
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
+
+      const { data, error } = await updateRestaurantDeliveryFeeAdmin(resto.id, nextFee);
+      if (error) {
+        showToast(error.message || `Could not update ${resto.name} delivery fee.`, 'error');
+        saveBtn.textContent = 'Save';
+        updateBtnState();
+        return;
+      }
+
+      resto.deliveryFee = Number(data?.delivery_fee ?? nextFee);
+      input.value = String(resto.deliveryFee);
+      saveBtn.textContent = 'Saved';
+      saveBtn.classList.remove('btn-save-dirty');
+      setTimeout(() => {
+        saveBtn.textContent = 'Save';
+        updateBtnState();
+      }, 1200);
+      showToast(
+        `${resto.name} delivery fee updated to ${
+          resto.deliveryFee === 0 ? 'Free' : formatMoney(resto.deliveryFee)
+        }.`
+      );
+    };
+
+    saveBtn.addEventListener('click', handleSaveFee);
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !saveBtn.disabled) {
+        e.preventDefault();
+        handleSaveFee();
+      }
+    });
+
+    controlRow.append(inputWrap, saveBtn);
+    card.append(info, controlRow);
+    deliveryFeesGridEl.append(card);
+  });
+}
+
+function renderMenuRestaurantFilters() {
+  menuRestoFiltersEl.innerHTML = '';
+
+  const allBtn = document.createElement('button');
+  allBtn.type = 'button';
+  allBtn.className = `chip${activeMenuRestaurant === 'all' ? ' active' : ''}`;
+  allBtn.textContent = '🍽️ All Kitchens';
+  allBtn.addEventListener('click', () => {
+    activeMenuRestaurant = 'all';
+    renderMenuRestaurantFilters();
+    renderMenuTable();
+  });
+  menuRestoFiltersEl.append(allBtn);
+
+  Object.values(catalogMap).forEach(resto => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `chip${activeMenuRestaurant === resto.id ? ' active' : ''}`;
+    btn.textContent = resto.name;
+    btn.addEventListener('click', () => {
+      activeMenuRestaurant = resto.id;
+      renderMenuRestaurantFilters();
+      renderMenuTable();
+    });
+    menuRestoFiltersEl.append(btn);
+  });
+}
+
+function renderMenuTable() {
+  menuDbNoticeEl.classList.toggle('hidden', catalogFromDatabase);
+
+  const dishes = getFilteredMenuDishes();
+  menuTbody.innerHTML = '';
+  menuEmptyEl.classList.toggle('hidden', dishes.length > 0);
+
+  dishes.forEach(dish => {
+    const tr = document.createElement('tr');
+    if (!dish.isAvailable) {
+      tr.classList.add('row-sold-out');
+    }
+
+    // Col 1: Dish thumbnail + name + restaurant
+    const tdDish = document.createElement('td');
+    const dishCell = document.createElement('div');
+    dishCell.className = 'customer-cell';
+    const img = document.createElement('img');
+    img.className = 'bar-dish-thumb';
+    img.src = encodeURI(dish.image);
+    img.alt = dish.name;
+    img.loading = 'lazy';
+    const textWrap = document.createElement('div');
+    const nameDiv = document.createElement('div');
+    nameDiv.className = 'table-strong';
+    nameDiv.textContent = dish.name;
+    const restoDiv = document.createElement('div');
+    restoDiv.className = 'table-sub';
+    restoDiv.textContent = dish.restaurantName;
+    textWrap.append(nameDiv, restoDiv);
+    dishCell.append(img, textWrap);
+    tdDish.append(dishCell);
+
+    // Col 2: Category
+    const tdCat = document.createElement('td');
+    const catPill = document.createElement('span');
+    catPill.className = 'order-payment-pill';
+    catPill.textContent = CATEGORY_LABELS[dish.category] || dish.category;
+    tdCat.append(catPill);
+
+    // Col 3: Availability toggle
+    const tdAvail = document.createElement('td');
+    const availBtn = document.createElement('button');
+    availBtn.type = 'button';
+    availBtn.className = `avail-toggle ${dish.isAvailable ? 'is-available' : 'is-sold-out'}`;
+    availBtn.disabled = !catalogFromDatabase;
+    availBtn.textContent = dish.isAvailable ? 'Available' : 'Sold Out';
+    availBtn.addEventListener('click', async () => {
+      const nextAvail = !dish.isAvailable;
+      availBtn.disabled = true;
+      const { data, error } = await updateMenuItemAdmin(dish.id, { isAvailable: nextAvail });
+      availBtn.disabled = !catalogFromDatabase;
+      if (error) {
+        showToast(error.message || `Could not update ${dish.name} status.`, 'error');
+        return;
+      }
+      const catalogDish = findDishInCatalog(dish.id);
+      if (catalogDish) {
+        catalogDish.isAvailable = data?.is_available ?? nextAvail;
+      }
+      renderMenuTable();
+      showToast(`${dish.name} marked as ${nextAvail ? 'Available' : 'Sold Out'}.`, nextAvail ? '' : 'info');
+    });
+    tdAvail.append(availBtn);
+
+    // Col 4: Default baseline price
+    const tdDefault = document.createElement('td');
+    const defSpan = document.createElement('span');
+    defSpan.className = 'table-sub';
+    defSpan.textContent = formatMoney(dish.defaultPrice);
+    tdDefault.append(defSpan);
+
+    // Col 5: Editable IRL Price input + live delta badge
+    const tdPrice = document.createElement('td');
+    const draftVal = pendingPriceEdits.has(dish.id) ? pendingPriceEdits.get(dish.id) : dish.price;
+
+    const inputWrap = document.createElement('div');
+    inputWrap.className = 'peso-input-wrap';
+    const peso = document.createElement('span');
+    peso.className = 'peso-prefix';
+    peso.textContent = '₱';
+
+    const priceInput = document.createElement('input');
+    priceInput.type = 'number';
+    priceInput.min = '0';
+    priceInput.step = '1';
+    priceInput.className = 'price-input';
+    priceInput.value = String(Number(draftVal));
+    priceInput.disabled = !catalogFromDatabase;
+    priceInput.setAttribute('aria-label', `IRL price for ${dish.name} in PHP`);
+    inputWrap.append(peso, priceInput);
+
+    const deltaEl = document.createElement('div');
+    deltaEl.className = 'price-delta';
+
+    const updateDeltaUI = (currentDraft, saveBtnEl) => {
+      const diff = roundPrice(currentDraft) - Number(dish.price);
+      const isDirty = Math.abs(diff) >= 0.005;
+      priceInput.classList.toggle('input-dirty', isDirty);
+      if (saveBtnEl) {
+        saveBtnEl.disabled = !catalogFromDatabase || !isDirty;
+        saveBtnEl.classList.toggle('btn-save-dirty', isDirty && catalogFromDatabase);
+      }
+      if (isDirty) {
+        const sign = diff > 0 ? '+' : '−';
+        deltaEl.textContent = `${sign}${formatMoney(Math.abs(diff))} unsaved`;
+        deltaEl.className = `price-delta ${diff > 0 ? 'delta-up' : 'delta-down'}`;
+      } else {
+        const vsDefault = Number(dish.price) - Number(dish.defaultPrice);
+        if (Math.abs(vsDefault) >= 0.005) {
+          const sign = vsDefault > 0 ? '+' : '−';
+          deltaEl.textContent = `${sign}${formatMoney(Math.abs(vsDefault))} vs default`;
+          deltaEl.className = 'price-delta delta-neutral';
+        } else {
+          deltaEl.textContent = '';
+          deltaEl.className = 'price-delta';
+        }
+      }
+    };
+
+    tdPrice.append(inputWrap, deltaEl);
+
+    // Col 6: Save row button
+    const tdAction = document.createElement('td');
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn-outline btn-xs';
+    saveBtn.textContent = 'Save';
+
+    updateDeltaUI(draftVal, saveBtn);
+
+    priceInput.addEventListener('input', () => {
+      const nextPrice = roundPrice(priceInput.value);
+      if (Math.abs(nextPrice - Number(dish.price)) >= 0.005) {
+        pendingPriceEdits.set(dish.id, nextPrice);
+      } else {
+        pendingPriceEdits.delete(dish.id);
+      }
+      updateDeltaUI(nextPrice, saveBtn);
+      syncSaveAllButton();
+    });
+
+    const handleSaveSingle = async () => {
+      const nextPrice = roundPrice(priceInput.value);
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
+
+      const { data, error } = await updateMenuItemAdmin(dish.id, { price: nextPrice });
+      if (error) {
+        showToast(error.message || `Could not save price for ${dish.name}.`, 'error');
+        saveBtn.textContent = 'Save';
+        updateDeltaUI(nextPrice, saveBtn);
+        return;
+      }
+
+      const savedPrice = Number(data?.price ?? nextPrice);
+      const catalogDish = findDishInCatalog(dish.id);
+      if (catalogDish) catalogDish.price = savedPrice;
+      dish.price = savedPrice;
+      pendingPriceEdits.delete(dish.id);
+      priceInput.value = String(savedPrice);
+      saveBtn.textContent = 'Saved';
+      updateDeltaUI(savedPrice, saveBtn);
+      syncSaveAllButton();
+      setTimeout(() => {
+        saveBtn.textContent = 'Save';
+        updateDeltaUI(savedPrice, saveBtn);
+      }, 1100);
+      showToast(`${dish.name} price updated to ${formatMoney(savedPrice)}.`);
+    };
+
+    saveBtn.addEventListener('click', handleSaveSingle);
+    priceInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !saveBtn.disabled) {
+        e.preventDefault();
+        handleSaveSingle();
+      }
+    });
+
+    tdAction.append(saveBtn);
+    tr.append(tdDish, tdCat, tdAvail, tdDefault, tdPrice, tdAction);
+    menuTbody.append(tr);
+  });
+
+  syncSaveAllButton();
+}
+
+function stageBulkAdjustment(mode, amount) {
+  if (!catalogFromDatabase) {
+    showToast('Run supabase/schema.sql in Supabase first to edit live prices.', 'info');
+    return;
+  }
+  const num = Number(amount);
+  if (!Number.isFinite(num) || num === 0) {
+    showToast('Enter a non-zero adjustment value.', 'info');
+    return;
+  }
+
+  const visibleDishes = getFilteredMenuDishes();
+  if (visibleDishes.length === 0) return;
+
+  visibleDishes.forEach(dish => {
+    const base = pendingPriceEdits.has(dish.id) ? pendingPriceEdits.get(dish.id) : Number(dish.price);
+    const next =
+      mode === 'percent'
+        ? Math.max(0, Math.round(base * (1 + num / 100)))
+        : roundPrice(base + num);
+    pendingPriceEdits.set(dish.id, next);
+  });
+
+  renderMenuTable();
+  const label = mode === 'percent' ? `${num > 0 ? '+' : ''}${num}%` : `${num > 0 ? '+' : '−'}₱${Math.abs(num)}`;
+  showToast(`Staged ${label} across ${visibleDishes.length} dishes. Click "Save All Changes" to publish.`, 'info');
+}
+
+bulkQuickButtons.forEach(btn => {
+  btn.addEventListener('click', () => {
+    stageBulkAdjustment(btn.dataset.bulkType, Number(btn.dataset.bulkVal));
+  });
+});
+
+bulkApplyBtn.addEventListener('click', () => {
+  stageBulkAdjustment(bulkCustomModeSelect.value, Number(bulkCustomValueInput.value));
+  bulkCustomValueInput.value = '';
+});
+
+resetPricesBtn.addEventListener('click', () => {
+  if (!catalogFromDatabase) {
+    showToast('Run supabase/schema.sql in Supabase first to edit live prices.', 'info');
+    return;
+  }
+  const visibleDishes = getFilteredMenuDishes();
+  let changed = 0;
+  visibleDishes.forEach(dish => {
+    const def = Number(dish.defaultPrice);
+    if (Math.abs(def - Number(dish.price)) >= 0.005) {
+      pendingPriceEdits.set(dish.id, def);
+      changed++;
+    } else {
+      pendingPriceEdits.delete(dish.id);
+    }
+  });
+  renderMenuTable();
+  showToast(
+    changed > 0
+      ? `Staged default prices for ${changed} dish${changed === 1 ? '' : 'es'}. Click "Save All Changes" to publish.`
+      : 'All visible dishes are already at their default price.',
+    'info'
+  );
+});
+
+saveAllPricesBtn.addEventListener('click', async () => {
+  if (!catalogFromDatabase || pendingPriceEdits.size === 0) return;
+
+  const entries = [...pendingPriceEdits.entries()];
+  saveAllPricesBtn.disabled = true;
+  saveAllLabelEl.textContent = `Saving ${entries.length}…`;
+
+  let savedCount = 0;
+  let failedCount = 0;
+
+  await Promise.all(
+    entries.map(async ([itemId, nextPrice]) => {
+      const { data, error } = await updateMenuItemAdmin(itemId, { price: nextPrice });
+      if (error) {
+        failedCount++;
+        return;
+      }
+      const catalogDish = findDishInCatalog(itemId);
+      if (catalogDish) catalogDish.price = Number(data?.price ?? nextPrice);
+      pendingPriceEdits.delete(itemId);
+      savedCount++;
+    })
+  );
+
+  renderMenuTable();
+
+  if (failedCount > 0) {
+    showToast(`Saved ${savedCount} prices, but ${failedCount} failed.`, 'error');
+  } else {
+    showToast(`Published ${savedCount} updated IRL food price${savedCount === 1 ? '' : 's'} to the storefront!`);
+  }
+});
+
+menuSearchInput.addEventListener('input', renderMenuTable);
 
 /* ---------- Sales Analytics ---------- */
 function renderAnalytics() {
@@ -588,7 +1077,8 @@ function renderCustomersTable() {
     if (!query) return true;
     return (
       String(prof.full_name || '').toLowerCase().includes(query) ||
-      String(prof.email || '').toLowerCase().includes(query)
+      String(prof.email || '').toLowerCase().includes(query) ||
+      String(prof.default_address || '').toLowerCase().includes(query)
     );
   });
 
@@ -637,29 +1127,36 @@ function renderCustomersTable() {
     wrap.append(textWrap);
     tdUser.append(wrap);
 
-    // Col 2: Role badge
+    // Col 2: Saved Default Address
+    const tdAddress = document.createElement('td');
+    const addrText = document.createElement('div');
+    addrText.className = prof.default_address ? 'table-address' : 'table-sub';
+    addrText.textContent = prof.default_address?.trim() || 'Not saved yet';
+    tdAddress.append(addrText);
+
+    // Col 3: Role badge
     const tdRole = document.createElement('td');
     const rolePill = document.createElement('span');
     rolePill.className = prof.role === 'admin' ? 'role-pill role-admin' : 'role-pill role-customer';
     rolePill.textContent = prof.role === 'admin' ? 'Admin' : 'Customer';
     tdRole.append(rolePill);
 
-    // Col 3: Order count
+    // Col 4: Order count
     const tdOrders = document.createElement('td');
     tdOrders.textContent = String(stats.orders);
 
-    // Col 4: Favorites count
+    // Col 5: Favorites count
     const tdFavs = document.createElement('td');
     tdFavs.textContent = String(favCount);
 
-    // Col 5: Total Spend
+    // Col 6: Total Spend
     const tdSpend = document.createElement('td');
     const spendStrong = document.createElement('strong');
     spendStrong.className = 'table-money';
     spendStrong.textContent = formatMoney(stats.spend);
     tdSpend.append(spendStrong);
 
-    tr.append(tdUser, tdRole, tdOrders, tdFavs, tdSpend);
+    tr.append(tdUser, tdAddress, tdRole, tdOrders, tdFavs, tdSpend);
     customersTbody.append(tr);
   });
 }
@@ -670,10 +1167,11 @@ customerSearchInput.addEventListener('input', renderCustomersTable);
 async function loadDashboardData({ announce = false } = {}) {
   refreshBtn.disabled = true;
   try {
-    const [ordersRes, profilesRes, favoritesRes] = await Promise.all([
+    const [ordersRes, profilesRes, favoritesRes, catalogRes] = await Promise.all([
       fetchAllOrdersAdmin(),
       fetchAllProfilesAdmin(),
       fetchAllFavoritesAdmin(),
+      fetchLiveCatalog(),
     ]);
 
     if (ordersRes.error || profilesRes.error) {
@@ -687,8 +1185,17 @@ async function loadDashboardData({ announce = false } = {}) {
     allFavorites = favoritesRes.data || [];
     profileById = new Map(allProfiles.map(p => [p.id, p]));
 
+    catalogFromDatabase = Boolean(catalogRes.fromDatabase);
+    catalogMap = catalogRes.fromDatabase
+      ? buildCatalogFromRows(catalogRes.restaurants, catalogRes.menuItems)
+      : cloneDefaultRestaurants();
+    pendingPriceEdits.clear();
+
     renderKPIs();
     renderOrdersTable();
+    renderDeliveryFeesGrid();
+    renderMenuRestaurantFilters();
+    renderMenuTable();
     renderAnalytics();
     renderCustomersTable();
 

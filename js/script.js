@@ -1,7 +1,7 @@
 /* =========================================================
    QuickBite — script.js
-   Intro cutscene, Google-only Supabase Auth, all 25 food
-   assets showcased across restaurants & Explore the Menu,
+   Intro cutscene, Google-only Supabase Auth, live Supabase
+   catalog & IRL pricing sync, always-saved delivery address,
    synced search/category filters, favorites & order bag.
    ========================================================= */
 
@@ -11,7 +11,10 @@ import {
   signOut,
   getSession,
   onAuthStateChange,
+  fetchLiveCatalog,
+  subscribeToCatalogChanges,
   fetchUserProfile,
+  updateUserSavedAddress,
   fetchUserFavorites,
   addUserFavorite,
   removeUserFavorite,
@@ -20,265 +23,27 @@ import {
   cancelUserOrder,
   deleteUserCancelledOrder,
 } from './supabase.js';
+import {
+  CATEGORY_LABELS,
+  buildCatalogFromRows,
+  cloneDefaultRestaurants,
+  flattenDishes,
+  restaurantNameToId,
+} from './catalog.js';
 
-const CATEGORY_LABELS = {
-  pizza: '🍕 Pizza',
-  burgers: '🍔 Burgers',
-  sushi: '🍣 Sushi',
-  salads: '🥗 Salads',
-  dessert: '🍰 Dessert',
-};
-
-/* ---------- Restaurant & 25-Dish Catalog (Everyday Philippine GrabFood/Foodpanda PHP pricing) ---------- */
-const RESTAURANTS = {
-  'nonnas-pizzeria': {
-    name: "Nonna's Pizzeria",
-    category: 'pizza',
-    image: 'assets/pizza/pizza-5.jpg',
-    cuisine: 'Pizza · Italian · 20–30 min',
-    deliveryFee: 59,
-    items: [
-      {
-        id: 'np-1',
-        name: 'Pepperoni & Burrata Pesto Pie',
-        desc: 'Wood-fired crust, creamy burrata, basil pesto & crisp pepperoni',
-        price: 745,
-        image: 'assets/pizza/pizza-5.jpg',
-      },
-      {
-        id: 'np-2',
-        name: 'Artisan Margherita Pie',
-        desc: 'San Marzano tomato, melted mozzarella & fresh basil leaves',
-        price: 580,
-        image: 'assets/pizza/pizza-3.jpg',
-      },
-      {
-        id: 'np-3',
-        name: 'Cheesy BBQ Chicken Pizza',
-        desc: 'Smoky glazed chicken, red onion & three-cheese blend',
-        price: 695,
-        image: 'assets/pizza/pizza-2.jpg',
-      },
-    ],
-  },
-  'burger-society': {
-    name: 'Burger Society',
-    category: 'burgers',
-    image: 'assets/burger/burger-5.jpg',
-    cuisine: 'Burgers · American · 15–25 min',
-    deliveryFee: 49,
-    items: [
-      {
-        id: 'bs-1',
-        name: 'Classic Cheeseburger',
-        desc: 'Flame-seared beef patty, aged cheddar, crisp lettuce & house sauce',
-        price: 310,
-        image: 'assets/burger/burger-5.jpg',
-      },
-      {
-        id: 'bs-2',
-        name: 'Crispy Chicken Burger',
-        desc: 'Golden buttermilk chicken breast, slaw & tangy mayo on brioche',
-        price: 285,
-        image: 'assets/burger/burger-1.jpg',
-      },
-      {
-        id: 'bs-3',
-        name: 'Double Bacon Queso Stack',
-        desc: 'Double smash beef, smoky bacon strips & melted queso drizzle',
-        price: 415,
-        image: 'assets/burger/burger-2.jpg',
-      },
-      {
-        id: 'bs-4',
-        name: 'Caramelized Onion Cheese Melt',
-        desc: 'Smashed patty drenched in warm cheddar sauce & sweet onions',
-        price: 355,
-        image: 'assets/burger/burger-3.jpg',
-      },
-      {
-        id: 'bs-5',
-        name: 'Loaded Smokehouse Burger',
-        desc: 'Stacked double beef, cheddar, charred red onion & smoky BBQ glaze',
-        price: 385,
-        image: 'assets/burger/burger-4.jpg',
-      },
-    ],
-  },
-  'sakura-sushi-bar': {
-    name: 'Sakura Sushi Bar',
-    category: 'sushi',
-    image: 'assets/sushi/sushi-5.jpg',
-    cuisine: 'Sushi · Japanese · 25–35 min',
-    deliveryFee: 69,
-    items: [
-      {
-        id: 'ss-1',
-        name: 'Spicy Dragon Roll',
-        desc: 'Shrimp tempura, avocado, spicy mayo drizzle & crisp tobiko',
-        price: 420,
-        image: 'assets/sushi/sushi-1.jpg',
-      },
-      {
-        id: 'ss-2',
-        name: 'Crispy Ebi Tempura Roll',
-        desc: 'Golden prawn tempura roll with toasted sesame & soy glaze',
-        price: 380,
-        image: 'assets/sushi/sushi-2.jpg',
-      },
-      {
-        id: 'ss-3',
-        name: "Chef's Glazed Maki Boat",
-        desc: 'Twelve-piece signature rolls with sweet unagi glaze & ginger',
-        price: 850,
-        image: 'assets/sushi/sushi-3.jpg',
-      },
-      {
-        id: 'ss-4',
-        name: 'Elegant Salmon Platter',
-        desc: 'Fresh Atlantic salmon nigiri, sashimi & hand-rolled maki box',
-        price: 740,
-        image: 'assets/sushi/sushi-4.jpg',
-      },
-      {
-        id: 'ss-5',
-        name: 'Salmon Nigiri & Maki Duo',
-        desc: 'Glossy hand-pressed salmon nigiri paired with avocado maki',
-        price: 520,
-        image: 'assets/sushi/sushi-5.jpg',
-      },
-    ],
-  },
-  'green-bowl-co': {
-    name: 'Green Bowl Co.',
-    category: 'salads',
-    image: 'assets/salad/salad-3.jpg',
-    cuisine: 'Salads · Healthy · 15–20 min',
-    deliveryFee: 49,
-    items: [
-      {
-        id: 'gb-1',
-        name: 'Bacon & Egg Keto Bowl',
-        desc: 'Smoky bacon, soft-boiled eggs, greens & creamy herb dressing',
-        price: 395,
-        image: 'assets/salad/salad-1.jpg',
-      },
-      {
-        id: 'gb-2',
-        name: 'Classic Chicken Caesar',
-        desc: 'Baby romaine, shaved parmesan, herb croutons & Caesar dressing',
-        price: 355,
-        image: 'assets/salad/salad-2.jpg',
-      },
-      {
-        id: 'gb-3',
-        name: 'Protein Harvest Bowl',
-        desc: 'Grilled chicken, jammy egg, sweet corn, tomatoes & crisp greens',
-        price: 445,
-        image: 'assets/salad/salad-3.jpg',
-      },
-      {
-        id: 'gb-4',
-        name: 'Rainbow Garden Crunch',
-        desc: 'Bell peppers, cucumber, cherry tomatoes & lemon vinaigrette',
-        price: 320,
-        image: 'assets/salad/salad-4.jpg',
-      },
-    ],
-  },
-  'sweet-tooth-bakery': {
-    name: 'Sweet Tooth Bakery',
-    category: 'dessert',
-    image: 'assets/sweets/sweets-3.jpg',
-    cuisine: 'Dessert · Bakery · 20–30 min',
-    deliveryFee: 59,
-    items: [
-      {
-        id: 'st-1',
-        name: 'Triple Chocolate Mousse Cup',
-        desc: 'Layered Belgian chocolate mousse, sponge & cocoa shavings',
-        price: 225,
-        image: 'assets/sweets/sweets-1.jpg',
-      },
-      {
-        id: 'st-2',
-        name: 'Double Fudge Brownie Plate',
-        desc: 'Warm dark fudge brownies with whipped cream & fresh strawberries',
-        price: 245,
-        image: 'assets/sweets/sweets-2.jpg',
-      },
-      {
-        id: 'st-3',
-        name: 'Fudge Brownie Sundae',
-        desc: 'Warm chocolate brownie topped with vanilla ice cream & berries',
-        price: 295,
-        image: 'assets/sweets/sweets-3.jpg',
-      },
-      {
-        id: 'st-4',
-        name: 'Molten Berry Lava Cake',
-        desc: 'Warm dark chocolate cake with liquid ganache & fresh berries',
-        price: 335,
-        image: 'assets/sweets/sweets-4.jpg',
-      },
-      {
-        id: 'st-5',
-        name: 'Caramel Flan de Queso',
-        desc: 'Silky baked cream-cheese custard glazed in golden caramel',
-        price: 195,
-        image: 'assets/sweets/sweets-5.jpg',
-      },
-    ],
-  },
-  'slice-corner': {
-    name: 'Slice Corner',
-    category: 'pizza',
-    image: 'assets/pizza/pizza-4.jpg',
-    cuisine: 'Pizza · By the slice · 10–20 min',
-    deliveryFee: 0,
-    items: [
-      {
-        id: 'sc-1',
-        name: 'Golden Classic Cheese Slice',
-        desc: 'Bubbly oven-baked mozzarella over tangy marinara',
-        price: 135,
-        image: 'assets/pizza/pizza-1.jpg',
-      },
-      {
-        id: 'sc-2',
-        name: 'NY Pepperoni Slice',
-        desc: 'Crisp foldable crust with charred cup pepperoni & mozzarella',
-        price: 160,
-        image: 'assets/pizza/pizza-4.jpg',
-      },
-      {
-        id: 'sc-3',
-        name: 'Supreme Cheese-Pull Slice',
-        desc: 'Loaded artisan slice with melted provolone, herbs & veggies',
-        price: 185,
-        image: 'assets/pizza/pizza-6.jpg',
-      },
-    ],
-  },
-};
-
-// Flatten all 25 dishes in balanced display order across categories
-const ALL_DISHES = Object.entries(RESTAURANTS).flatMap(([restaurantId, restaurant]) =>
-  restaurant.items.map(item => ({
-    ...item,
-    restaurantId,
-    restaurantName: restaurant.name,
-    category: restaurant.category,
-  }))
-);
+/* ---------- Live Restaurant & 25-Dish Catalog (hydrated from Supabase) ---------- */
+let RESTAURANTS = cloneDefaultRestaurants();
+let ALL_DISHES = flattenDishes(RESTAURANTS);
 
 /* ---------- Application State ---------- */
 let currentUser = null;
+let savedAddress = '';
+let addressSaveTimer = null;
 let activeCategory = 'all';
 let activeRestaurantId = null;
 let lastFocusedElement = null;
 let cart = []; // [{ itemId, restaurantId, restaurantName, name, price, image, deliveryFee, qty }]
-let favorites = new Set();
+let favorites = new Set(); // Set<restaurantId>
 
 /* ---------- DOM References ---------- */
 const cutsceneEl = document.getElementById('intro-cutscene');
@@ -330,6 +95,7 @@ const cartGiftBanner = document.getElementById('cart-gift-banner');
 const checkoutDetailsEl = document.getElementById('checkout-details');
 const deliveryAddressInput = document.getElementById('delivery-address');
 const deliveryAddressError = document.getElementById('delivery-address-error');
+const savedAddressStatusEl = document.getElementById('saved-address-status');
 const orderNotesInput = document.getElementById('order-notes');
 const cartSummaryEl = document.getElementById('cart-summary');
 const cartSubtotalEl = document.getElementById('cart-subtotal');
@@ -543,6 +309,7 @@ function buildUserViewModel(authUser, profileRow = null) {
     firstName,
     avatarUrl,
     role: profileRow?.role || 'customer',
+    defaultAddress: (profileRow?.default_address || '').trim(),
   };
 }
 
@@ -646,6 +413,9 @@ logoutBtn.addEventListener('click', async () => {
       return;
     }
     cart = [];
+    savedAddress = '';
+    deliveryAddressInput.value = '';
+    setSavedAddressStatus('');
     updateCartBadge();
     closeAllModals();
     renderAuthUI(null);
@@ -655,15 +425,218 @@ logoutBtn.addEventListener('click', async () => {
   }
 });
 
+/* ---------- Always-Saved Delivery Address (Supabase profiles.default_address + localStorage cache) ---------- */
+function addressCacheKey(userId) {
+  return `quickbite:address:${userId}`;
+}
+
+function loadSavedAddressCache(userId) {
+  if (!userId) return '';
+  try {
+    return (localStorage.getItem(addressCacheKey(userId)) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function saveSavedAddressCache(userId, address) {
+  if (!userId) return;
+  try {
+    const cleaned = (address || '').trim();
+    if (cleaned) {
+      localStorage.setItem(addressCacheKey(userId), cleaned);
+    } else {
+      localStorage.removeItem(addressCacheKey(userId));
+    }
+  } catch {
+    // Ignore storage quota issues in private browsing
+  }
+}
+
+function setSavedAddressStatus(text, { saving = false } = {}) {
+  if (!savedAddressStatusEl) return;
+  if (!text) {
+    savedAddressStatusEl.classList.add('hidden');
+    return;
+  }
+  savedAddressStatusEl.classList.remove('hidden');
+  savedAddressStatusEl.classList.toggle('is-saving', saving);
+  const icon = savedAddressStatusEl.querySelector('i');
+  const label = savedAddressStatusEl.querySelector('span');
+  if (icon) {
+    icon.className = saving ? 'fa fa-spinner fa-spin' : 'fa fa-check-circle';
+  }
+  if (label) {
+    label.textContent = text;
+  }
+}
+
+function applySavedAddressToInput({ force = false } = {}) {
+  if (!savedAddress) return;
+  if (force || !deliveryAddressInput.value.trim()) {
+    deliveryAddressInput.value = savedAddress;
+    deliveryAddressError.classList.add('hidden');
+    deliveryAddressInput.classList.remove('input-error');
+    setSavedAddressStatus('Saved address auto-filled');
+  }
+}
+
+async function persistSavedAddress(userId, rawAddress, { showStatus = true } = {}) {
+  const cleaned = String(rawAddress || '').trim();
+  if (!userId || !cleaned) return;
+
+  const unchanged = cleaned === savedAddress;
+  savedAddress = cleaned;
+  saveSavedAddressCache(userId, cleaned);
+
+  if (unchanged && !showStatus) return;
+
+  if (showStatus) {
+    setSavedAddressStatus('Saving address…', { saving: true });
+  }
+
+  const { error } = await updateUserSavedAddress(userId, cleaned);
+  if (showStatus) {
+    if (!error) {
+      setSavedAddressStatus('Address saved for future orders');
+    } else {
+      // Kept safely in localStorage even if DB migration hasn't run yet
+      setSavedAddressStatus('Address saved on this device');
+    }
+  }
+}
+
+async function hydrateSavedAddress(userId, profileRow = null) {
+  if (!userId) return;
+  const fromProfile = (profileRow?.default_address || '').trim();
+  const fromCache = loadSavedAddressCache(userId);
+
+  if (fromProfile) {
+    savedAddress = fromProfile;
+    saveSavedAddressCache(userId, fromProfile);
+    applySavedAddressToInput();
+    return;
+  }
+
+  if (fromCache) {
+    savedAddress = fromCache;
+    applySavedAddressToInput();
+    // Backfill cached address into profiles.default_address silently
+    updateUserSavedAddress(userId, fromCache);
+    return;
+  }
+
+  // Fallback: pull from the user's most recent order and persist to profile
+  const { data: orders } = await fetchUserOrders(userId);
+  const recentAddress = (orders || [])
+    .map(o => String(o.delivery_address || '').trim())
+    .find(Boolean);
+
+  if (recentAddress && currentUser?.id === userId) {
+    savedAddress = recentAddress;
+    saveSavedAddressCache(userId, recentAddress);
+    applySavedAddressToInput();
+    updateUserSavedAddress(userId, recentAddress);
+  }
+}
+
+/* ---------- Live Catalog & IRL Price Sync (Supabase restaurants + menu_items) ---------- */
+function syncRestaurantCardsFromCatalog() {
+  cards.forEach(card => {
+    const resto = RESTAURANTS[card.dataset.id];
+    if (!resto) return;
+    const feeEl = card.querySelector('.resto-delivery-fee');
+    if (feeEl) {
+      feeEl.textContent =
+        Number(resto.deliveryFee || 0) === 0
+          ? 'Free delivery'
+          : `${formatMoney(resto.deliveryFee).replace(/\.00$/, '')} delivery`;
+    }
+  });
+}
+
+function syncCartWithLiveCatalog({ notify = false } = {}) {
+  if (cart.length === 0) return;
+
+  let priceChanged = false;
+  let removedSoldOut = [];
+
+  const nextCart = [];
+  for (const entry of cart) {
+    const resto = RESTAURANTS[entry.restaurantId];
+    const liveItem = resto?.items?.find(i => i.id === entry.itemId);
+    if (!liveItem) {
+      nextCart.push(entry);
+      continue;
+    }
+    if (liveItem.isAvailable === false) {
+      removedSoldOut.push(liveItem.name);
+      continue;
+    }
+    if (
+      Math.abs(Number(entry.price) - Number(liveItem.price)) >= 0.005 ||
+      Math.abs(Number(entry.deliveryFee) - Number(resto.deliveryFee)) >= 0.005
+    ) {
+      priceChanged = true;
+    }
+    nextCart.push({
+      ...entry,
+      name: liveItem.name,
+      price: Number(liveItem.price),
+      deliveryFee: Number(resto.deliveryFee),
+      image: liveItem.image || entry.image,
+    });
+  }
+
+  cart = nextCart;
+  if (removedSoldOut.length > 0) {
+    showToast(`${removedSoldOut.join(', ')} is currently sold out and was removed from your bag.`, 'info');
+  } else if (priceChanged && notify) {
+    showToast('Menu prices updated to the latest live rates.', 'info');
+  }
+}
+
+async function refreshLiveCatalog({ notifyCartChanges = false } = {}) {
+  const { restaurants, menuItems, fromDatabase } = await fetchLiveCatalog();
+  if (!fromDatabase) {
+    syncRestaurantCardsFromCatalog();
+    return;
+  }
+
+  RESTAURANTS = buildCatalogFromRows(restaurants, menuItems);
+  ALL_DISHES = flattenDishes(RESTAURANTS);
+
+  syncRestaurantCardsFromCatalog();
+  syncCartWithLiveCatalog({ notify: notifyCartChanges });
+  updateCartBadge();
+  applyFilters();
+
+  if (activeRestaurantId && !menuModal.classList.contains('hidden')) {
+    renderMenuModal(activeRestaurantId);
+  }
+  if (!cartModal.classList.contains('hidden')) {
+    renderCartModal();
+  }
+}
+
 /* ---------- Favorites (Auth-gated & persisted in Supabase public.favorites) ---------- */
 function favoritesKey(userId) {
   return `quickbite:favorites:${userId}`;
 }
 
+function normalizeFavId(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (RESTAURANTS[raw]) return raw;
+  return restaurantNameToId(raw) || raw;
+}
+
 function loadFavoritesCache(userId) {
   try {
     const stored = JSON.parse(localStorage.getItem(favoritesKey(userId)) || '[]');
-    favorites = new Set(Array.isArray(stored) ? stored : []);
+    favorites = new Set(
+      (Array.isArray(stored) ? stored : []).map(normalizeFavId).filter(Boolean)
+    );
   } catch {
     favorites = new Set();
   }
@@ -683,7 +656,9 @@ async function hydrateFavoritesFromSupabase(userId) {
 
   const { data, error } = await fetchUserFavorites(userId);
   if (!error && Array.isArray(data) && currentUser?.id === userId) {
-    favorites = new Set(data.map(row => row.restaurant_name));
+    favorites = new Set(
+      data.map(row => normalizeFavId(row.restaurant_id || row.restaurant_name)).filter(Boolean)
+    );
     saveFavoritesCache(userId);
     renderFavoritesUI();
   }
@@ -691,8 +666,9 @@ async function hydrateFavoritesFromSupabase(userId) {
 
 function renderFavoritesUI() {
   favButtons.forEach(btn => {
-    const name = btn.dataset.fav;
-    const isFav = favorites.has(name);
+    const card = btn.closest('.resto-card');
+    const restaurantId = card?.dataset.id || normalizeFavId(btn.dataset.fav);
+    const isFav = favorites.has(restaurantId);
     btn.classList.toggle('active', isFav);
     btn.setAttribute('aria-pressed', String(isFav));
     const icon = btn.querySelector('i');
@@ -703,32 +679,34 @@ function renderFavoritesUI() {
 favButtons.forEach(btn => {
   btn.addEventListener('click', e => {
     e.stopPropagation();
-    const restaurantName = btn.dataset.fav;
+    const card = btn.closest('.resto-card');
+    const restaurantId = card?.dataset.id || normalizeFavId(btn.dataset.fav);
+    const restaurantName = RESTAURANTS[restaurantId]?.name || btn.dataset.fav || 'this restaurant';
     requireAuth(
       'Sign in to save favorites',
       `Sign in with Google to save ${restaurantName} to your favorites list.`,
       async () => {
         const userId = currentUser.id;
-        const wasFav = favorites.has(restaurantName);
+        const wasFav = favorites.has(restaurantId);
 
         // Optimistic UI update
         if (wasFav) {
-          favorites.delete(restaurantName);
+          favorites.delete(restaurantId);
         } else {
-          favorites.add(restaurantName);
+          favorites.add(restaurantId);
         }
         renderFavoritesUI();
 
         const { error } = wasFav
-          ? await removeUserFavorite(userId, restaurantName)
-          : await addUserFavorite(userId, restaurantName);
+          ? await removeUserFavorite(userId, restaurantId)
+          : await addUserFavorite(userId, restaurantId);
 
         if (error) {
           // Revert UI on DB error
           if (wasFav) {
-            favorites.add(restaurantName);
+            favorites.add(restaurantId);
           } else {
-            favorites.delete(restaurantName);
+            favorites.delete(restaurantId);
           }
           renderFavoritesUI();
           showToast(error.message || 'Could not update favorites.', 'error');
@@ -773,6 +751,15 @@ cards.forEach(card => {
 function buildQtyControls(restaurantId, item) {
   const controls = document.createElement('div');
   controls.className = 'qty-controls';
+
+  if (item.isAvailable === false) {
+    const soldOut = document.createElement('span');
+    soldOut.className = 'sold-out-pill';
+    soldOut.textContent = 'Sold Out';
+    controls.append(soldOut);
+    return controls;
+  }
+
   const qty = currentUser ? getItemQty(item.id) : 0;
 
   if (qty === 0) {
@@ -970,6 +957,11 @@ function updateCartBadge() {
 
 function adjustCartItem(restaurantId, item, delta) {
   const restaurant = RESTAURANTS[restaurantId];
+  if (!restaurant) return;
+  if (delta > 0 && item.isAvailable === false) {
+    showToast(`${item.name} is currently sold out.`, 'info');
+    return;
+  }
   const existing = cart.find(entry => entry.itemId === item.id);
 
   if (existing) {
@@ -1021,7 +1013,7 @@ function renderMenuModal(restaurantId) {
   menuModalThumb.src = encodeURI(restaurant.image);
   menuModalThumb.alt = restaurant.name;
   menuModalTitle.textContent = restaurant.name;
-  menuModalMeta.textContent = `${restaurant.cuisine} · ${
+  menuModalMeta.textContent = `${restaurant.cuisine} · ${restaurant.deliveryTime || '20–30 min'} · ${
     restaurant.deliveryFee === 0 ? 'Free delivery' : `${formatMoney(restaurant.deliveryFee)} delivery`
   }`;
 
@@ -1140,13 +1132,11 @@ function renderCartModal() {
   const totalQty = getCartItemCount();
   cartGiftBanner.classList.toggle('hidden', totalQty < 4);
   checkoutDetailsEl.classList.remove('hidden');
-  if (currentUser && !deliveryAddressInput.value.trim()) {
-    try {
-      const savedAddr = localStorage.getItem(`quickbite:address:${currentUser.id}`);
-      if (savedAddr) deliveryAddressInput.value = savedAddr;
-    } catch {
-      // Ignore storage restrictions
+  if (currentUser) {
+    if (!savedAddress) {
+      savedAddress = currentUser.defaultAddress || loadSavedAddressCache(currentUser.id);
     }
+    applySavedAddressToInput();
   }
   deliveryAddressError.classList.add('hidden');
   deliveryAddressInput.classList.remove('input-error');
@@ -1236,9 +1226,29 @@ function calculateCartTotals() {
 }
 
 deliveryAddressInput.addEventListener('input', () => {
-  if (deliveryAddressInput.value.trim()) {
+  const val = deliveryAddressInput.value.trim();
+  if (val) {
     deliveryAddressError.classList.add('hidden');
     deliveryAddressInput.classList.remove('input-error');
+    if (currentUser) {
+      saveSavedAddressCache(currentUser.id, val);
+      clearTimeout(addressSaveTimer);
+      addressSaveTimer = setTimeout(() => {
+        if (currentUser && deliveryAddressInput.value.trim()) {
+          persistSavedAddress(currentUser.id, deliveryAddressInput.value.trim(), { showStatus: true });
+        }
+      }, 800);
+    }
+  } else {
+    setSavedAddressStatus('');
+  }
+});
+
+deliveryAddressInput.addEventListener('blur', () => {
+  const val = deliveryAddressInput.value.trim();
+  if (currentUser && val) {
+    clearTimeout(addressSaveTimer);
+    persistSavedAddress(currentUser.id, val, { showStatus: true });
   }
 });
 
@@ -1312,11 +1322,10 @@ checkoutBtn.addEventListener('click', () => {
           return;
         }
 
-        try {
-          localStorage.setItem(`quickbite:address:${currentUser.id}`, deliveryAddress);
-        } catch {
-          // Ignore storage restrictions
-        }
+        // Always persist delivery address to both Supabase profile & localStorage for all future orders
+        clearTimeout(addressSaveTimer);
+        await persistSavedAddress(currentUser.id, deliveryAddress, { showStatus: false });
+        deliveryAddressInput.value = savedAddress;
 
         const giftNote = totals.freeGift ? ' (including your free gift!)' : '';
         cart = [];
@@ -1665,13 +1674,16 @@ async function syncSessionUser(session, { announceSignIn = false } = {}) {
   if (isSameUser) return;
   lastHydratedUserId = session.user.id;
 
-  // Hydrate profile + favorites from Supabase (protected by RLS)
+  // Hydrate profile, favorites & always-saved address from Supabase (protected by RLS)
   const [{ data: profileRow }] = await Promise.all([
     fetchUserProfile(session.user.id),
     hydrateFavoritesFromSupabase(session.user.id),
   ]);
-  if (profileRow && currentUser?.id === session.user.id) {
-    renderAuthUI(buildUserViewModel(session.user, profileRow));
+  if (currentUser?.id === session.user.id) {
+    if (profileRow) {
+      renderAuthUI(buildUserViewModel(session.user, profileRow));
+    }
+    await hydrateSavedAddress(session.user.id, profileRow);
   }
 }
 
@@ -1690,6 +1702,17 @@ async function initAuth() {
     return;
   }
 
+  // Load live IRL menu prices & restaurant delivery fees immediately + subscribe to live changes
+  refreshLiveCatalog();
+  subscribeToCatalogChanges(() => {
+    refreshLiveCatalog({ notifyCartChanges: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      refreshLiveCatalog({ notifyCartChanges: true });
+    }
+  });
+
   const isOAuthCallback =
     new URLSearchParams(window.location.search).has('code') ||
     window.location.hash.includes('access_token=');
@@ -1705,6 +1728,9 @@ async function initAuth() {
       }
     } else if (event === 'SIGNED_OUT') {
       cart = [];
+      savedAddress = '';
+      deliveryAddressInput.value = '';
+      setSavedAddressStatus('');
       updateCartBadge();
       lastHydratedUserId = null;
       renderAuthUI(null);
